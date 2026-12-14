@@ -2482,6 +2482,37 @@ def import_idaho(sink, cand_ids):
 IL_FILES = "https://www.elections.il.gov/CampaignDisclosureDataFiles"
 
 
+def il_size(fname):
+    """Byte size of an ISBE dump, or None when the server won't say.
+
+    The HEAD answer usually carries Content-Length, but on some days ISBE's
+    server leaves it out (finance sync failed on 2026-12-13 with int(None)).
+    Fall back to a one-byte Range request and read the total from
+    Content-Range ("bytes 0-0/1034567890"). With no size, il_lines can't tell
+    a cut-off stream from the real end, so it trusts the EOF."""
+    url = f"{IL_FILES}/{fname}"
+    try:
+        r = request.urlopen(request.Request(
+            url, method="HEAD", headers={"User-Agent": BROWSER_UA}), timeout=120)
+        if r.headers.get("Content-Length"):
+            return int(r.headers["Content-Length"])
+    except Exception as ex:  # noqa: BLE001 — fall through to the Range probe
+        print(f"   il:{fname} HEAD failed ({ex}); trying a Range probe", flush=True)
+    try:
+        r = request.urlopen(request.Request(
+            url, headers={"User-Agent": BROWSER_UA, "Range": "bytes=0-0"}),
+            timeout=120)
+        total = (r.headers.get("Content-Range") or "").rpartition("/")[2]
+        r.close()
+        if total.isdigit():
+            return int(total)
+    except Exception as ex:  # noqa: BLE001
+        print(f"   il:{fname} Range probe failed ({ex})", flush=True)
+    print(f"   il:{fname} server gave no size; can't detect a cut-off "
+          "stream this run", flush=True)
+    return None
+
+
 def il_lines(fname, max_tries=30):
     """Stream a huge ISBE dump line by line, resuming with Range requests
     when the transfer gets cut off (the server honors 206; verified). The
@@ -2494,10 +2525,12 @@ def il_lines(fname, max_tries=30):
     offset = 0
     buf = b""
     tries = 0
-    req = request.Request(f"{IL_FILES}/{fname}", method="HEAD",
-                          headers={"User-Agent": BROWSER_UA})
-    size = int(request.urlopen(req, timeout=120).headers["Content-Length"])
+    size = il_size(fname)
     tail = int(os.environ.get("IL_TAIL_BYTES") or 0)
+    if tail and size is None:
+        print(f"   il:{fname} size unknown — ignoring IL_TAIL_BYTES, "
+              "streaming from byte 0", flush=True)
+        tail = 0
     if tail:
         head = http(f"{IL_FILES}/{fname}", headers={
             "User-Agent": BROWSER_UA, "Range": "bytes=0-4095"}, timeout=120)
@@ -2519,7 +2552,7 @@ def il_lines(fname, max_tries=30):
                 if not chunk:
                     # A dropped connection can surface as a clean-looking
                     # EOF — only the byte count says whether we're done.
-                    if offset < size:
+                    if size is not None and offset < size:
                         raise RuntimeError(
                             f"stream cut at byte {offset}/{size}")
                     if buf:
