@@ -1,0 +1,10 @@
+{
+  "product": "State Politics Trackers",
+  "themes": [
+    "public"
+  ],
+  "fonts": [],
+  "existing": "warn",
+  "new": "fail",
+  "ignore": []
+}
