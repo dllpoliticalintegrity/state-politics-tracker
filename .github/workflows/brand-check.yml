@@ -1,0 +1,53 @@
+# Flags colors and fonts that are not in the Political Integrity Project design
+# system. It looks only at lines a change adds, so code that was already there
+# never fails.
+#
+# On a pull request it runs before the merge. On main it runs after, because
+# Lovable and direct pushes skip pull requests: a red mark there blocks nothing
+# and stops no deploy.
+#
+# How it works and how to allow an exception: .github/brand-check/check.mjs
+name: Brand check
+
+on:
+  pull_request:
+    paths: &paths
+      - "**.css"
+      - "**.scss"
+      - "**.tsx"
+      - "**.jsx"
+      - "**.ts"
+      - "**.js"
+      - "**.mjs"
+      - "**.html"
+      - ".github/brand-check/**"
+      - ".github/workflows/brand-check.yml"
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brand-check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  brand:
+    name: Colors and fonts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Two commits deep: on a pull request the second one is the branch it merges into.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Check added colors and fonts
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=HEAD^1
+          # A push can hold several commits, so compare with main as it was before the push.
+          if [ -n "$BEFORE" ] && git fetch --quiet --depth=1 origin "$BEFORE"; then base="$BEFORE"; fi
+          node .github/brand-check/check.mjs --base "$base" --head HEAD
