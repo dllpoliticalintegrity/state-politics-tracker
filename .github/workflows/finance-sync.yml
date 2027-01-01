@@ -172,9 +172,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Rebuild the matviews so summaries/top-donor views pick up the new rows.
-      # The refresh takes ~3 min on ~2M rows and the Supabase API gateway drops
-      # the request at ~2 min with a 502/504, but the statement runs to
-      # completion server-side (verified 2026-10-01); the pg_cron job
+      # The refresh takes 10-17 min (2026-12) and the Supabase API gateway drops
+      # the request at ~2 min with a 502/504, but the statement runs on
+      # server-side, up to the function's own 30 min limit; the pg_cron job
       # cf-finance-refresh-nightly (09:15 UTC) refreshes again regardless.
       - name: Refresh cf_* matviews
         env:
