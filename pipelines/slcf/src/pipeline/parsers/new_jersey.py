@@ -533,7 +533,10 @@ def run():
                         "committee_name":    committee_name,
                         "amount":            parse_amount(row.get("amount")),
                         "date":              parse_date(row.get("date")),
-                        "transaction_type":  clean(row.get("contribution_type")),
+                        # Some filers log bank interest as MONETARY, from a
+                        # contributor of type INTEREST.
+                        "transaction_type":  "INTEREST" if clean(row.get("contributor_type")).upper() == "INTEREST"
+                                             else clean(row.get("contribution_type")),
                         "contributor_name":  utils.clean_name(row.get("contributor")),
                         "contributor_type":  clean(row.get("contributor_type")),
                         "contributor_city":  city,

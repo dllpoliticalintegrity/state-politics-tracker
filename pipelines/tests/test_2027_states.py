@@ -194,15 +194,17 @@ class SharedNamesTest(unittest.TestCase):
                 '1,candidate,"ROE, JO",TRENTON,MAYOR,DEMOCRAT,PRIMARY,2027\n'
                 '2,candidate,"ROE, JO",1ST LEGISLATIVE DISTRICT,STATE SENATE,DEMOCRAT,PRIMARY,2027\n')
             (raw / "contributions_2027.csv").write_text(
-                "entity_name,election_year,contributor,date,amount,eid\n"
+                "entity_name,election_year,contributor,date,amount,eid,contributor_type,contribution_type\n"
                 '"ROE, JO",2027,A,2024-02-01T00:00:00,100,2\n'
                 '"ROE, JO",2027,B,2024-02-01T00:00:00,50,1\n'
-                '"ROE, JO",2027,C,2024-02-01T00:00:00,25,\n')
+                '"ROE, JO",2027,C,2024-02-01T00:00:00,25,\n'
+                '"ROE, JO",2027,BANK,2024-02-01T00:00:00,9,2,INTEREST,MONETARY\n')
             with mock.patch.object(new_jersey, "RAW_DIR", raw), mock.patch.object(new_jersey, "CLEAN_DIR", clean):
                 new_jersey.run()
             with gzip.open(clean / "contributions.csv.gz", "rt") as f:
-                got = [(r["amount"], r["state_filer_id"], r["office"]) for r in csv.DictReader(f)]
-        self.assertEqual([g[:2] for g in got], [("100", "2"), ("50", "1"), ("25", "")])
+                got = [(r["amount"], r["state_filer_id"], r["office"], r["transaction_type"]) for r in csv.DictReader(f)]
+        self.assertEqual([g[:2] for g in got], [("100", "2"), ("50", "1"), ("25", ""), ("9", "2")])
+        self.assertTrue(load_cf.is_skipped(got[3][3], STATES["nj"]["skip_types"]["contributions"]))
         self.assertEqual([g[2] for g in got[:2]], ["STATE SENATE", "MAYOR"])
 
 
