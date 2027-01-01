@@ -48,6 +48,8 @@ export function comparisonDefaults<T extends ComparisonCandidate>(
   candidates: T[],
   raised: (candidate: T) => number,
   polling: (candidate: T) => number | null,
+  /** Share of the certified vote, once the race is decided: it then outranks everything else. */
+  votes: (candidate: T) => number | null = () => null,
 ): T[] {
   const confirmed = (candidate: T) => candidate.status === "nominee" || candidate.status === "won_primary";
   // After polling, the Democratic and Republican nominees come before third
@@ -56,6 +58,7 @@ export function comparisonDefaults<T extends ComparisonCandidate>(
   // left out the Republican nominee (2026-10-19). A third party that polls
   // still makes the pair on its polling.
   return candidates.filter((candidate) => !isOffBallot(candidate.status)).sort((a, b) =>
+    (votes(b) ?? -1) - (votes(a) ?? -1) ||
     Number(confirmed(b)) - Number(confirmed(a)) ||
     (polling(b) ?? -1) - (polling(a) ?? -1) ||
     Number(isMajorParty(b)) - Number(isMajorParty(a)) ||

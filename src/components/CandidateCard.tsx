@@ -2,9 +2,10 @@ import { Link } from "react-router-dom";
 import Sparkline from "@/components/Sparkline";
 import type { TxCandidate } from "@/hooks/useCandidates";
 import { formatCurrency, partyColor, partyLabel } from "@/lib/finance";
-import { useRaceBase, useRaceConfig } from "@/states/StateContext";
+import { useRaceBase, useRaceConfig, useStateConfig } from "@/states/StateContext";
 import { ballotLabel, inactiveLabel as inactiveLabelFor, isOffBallot } from "@/lib/candidateStatus";
 import { comparisonTextClass } from "@/lib/headToHead";
+import { outcomeLabel, raceResult } from "@/states/results";
 
 export type CandidateCardStats = {
   pollPct: number | null;
@@ -31,6 +32,7 @@ function initialsOf(name: string): string {
 export default function CandidateCard({ candidate: c, stats, rank, comparison = false }: Props) {
   const base = useRaceBase();
   const race = useRaceConfig();
+  const result = raceResult(useStateConfig().code, race);
   const unpolled = stats.pollPct === null && stats.pollSeries.length === 0;
   const party = c.party ?? "I";
   const pColor = partyColor(party);
@@ -40,7 +42,10 @@ export default function CandidateCard({ candidate: c, stats, rank, comparison = 
     delta > 0 ? "text-success" : delta < 0 ? "text-destructive" : "text-muted-foreground";
   const isWithdrawn = isOffBallot(c.status);
   const inactiveLabel = inactiveLabelFor(c.status) ?? "Withdrawn";
-  const ballot = ballotLabel(c.status);
+  // Once the race is decided, how it ended replaces the ballot tag.
+  const outcome = isWithdrawn ? null : outcomeLabel(result, c.slug);
+  const ballot = outcome ? null : ballotLabel(c.status);
+  const share = outcome ? result?.shares[c.slug] : undefined;
 
   return (
     <Link to={`${base}/candidates/${c.slug}`} className="block min-w-0 h-full">
@@ -50,8 +55,20 @@ export default function CandidateCard({ candidate: c, stats, rank, comparison = 
         }`}
       >
         {/* ballot status chip — in the flow, so it never sits over the avatar */}
-        {(isWithdrawn || ballot || c.is_incumbent) && (
+        {(isWithdrawn || outcome || ballot || c.is_incumbent) && (
           <div className="mb-3 -mt-1 pr-8 flex flex-wrap gap-1.5">
+            {outcome && (
+              <span
+                className={`inline-block text-xs px-1.5 py-0.5 rounded-sm border leading-tight font-semibold ${
+                  outcome === "Won"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {outcome}
+                {share !== undefined && <span className="tabular-nums"> · {share.toFixed(1)}%</span>}
+              </span>
+            )}
             {(isWithdrawn || ballot) && (
               <span
                 className={`inline-block text-[10px] px-1.5 py-0.5 rounded-sm border leading-tight ${

@@ -10,6 +10,7 @@ import { readCandidatePct, useRacePolling } from "@/hooks/usePolling";
 import { formatCurrency, partyColor, partyLabel } from "@/lib/finance";
 import { onBallot } from "@/lib/candidateStatus";
 import { racePath, useRaceConfig, useStateConfig } from "@/states/StateContext";
+import { raceResult } from "@/states/results";
 import { overviewOrder } from "@/lib/headToHead";
 
 function initialsOf(name: string): string {
@@ -35,6 +36,7 @@ function Headshot({ name, party, src }: { name: string; party: string | null; sr
 export default function RaceOverviewCard() {
   const state = useStateConfig();
   const race = useRaceConfig();
+  const result = raceResult(state.code, race);
   const polled = !!race.pollingSourceUrl;
   const { data: candidates, isLoading } = useCandidates();
   const { data: totals } = useCandidateTotals();
@@ -49,7 +51,11 @@ export default function RaceOverviewCard() {
     };
   });
   const anyPoll = unordered.some((r) => r.pct !== null);
-  const rows = overviewOrder(unordered, anyPoll);
+  const share = (slug: string) => result?.shares[slug] ?? null;
+  // A decided race is ordered by votes; until then, by polling or money.
+  const rows = result
+    ? unordered.filter((r) => share(r.c.slug) !== null).sort((a, b) => (share(b.c.slug) ?? -1) - (share(a.c.slug) ?? -1) || b.raised - a.raised)
+    : overviewOrder(unordered, anyPoll);
   const raceRaised = (candidates ?? []).reduce((s, c) => s + (totals?.get(c.id)?.raised ?? 0), 0);
   const href = racePath(state, race);
 
@@ -61,7 +67,7 @@ export default function RaceOverviewCard() {
           <span className="text-xs text-muted-foreground">{race.generalDate.slice(0, 4)}</span>
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {anyPoll ? "Ranked by polling average" : "Ranked by money raised"}
+          {result ? "Certified result" : anyPoll ? "Ranked by polling average" : "Ranked by money raised"}
         </p>
 
         {/* The top two, side by side */}
@@ -81,7 +87,7 @@ export default function RaceOverviewCard() {
                 >
                   {i === 0 && rows.length > 1 && (
                     <span className="absolute left-2 top-2 rounded-sm bg-background px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                      Leads
+                      {result ? "Won" : "Leads"}
                     </span>
                   )}
                   <Headshot name={r.c.name} party={r.c.party} src={r.c.photo_url_thumb ?? r.c.photo_url} />
@@ -93,9 +99,9 @@ export default function RaceOverviewCard() {
                   </div>
                   <div className="text-xs text-muted-foreground">{partyLabel(r.c.party)}</div>
                   <div className="mt-1.5 font-display text-xl font-bold tabular-nums">
-                    {anyPoll ? (r.pct !== null ? `${r.pct.toFixed(1)}%` : "—") : formatCurrency(r.raised)}
+                    {share(r.c.slug) !== null ? `${share(r.c.slug)!.toFixed(1)}%` : result ? "—" : anyPoll ? (r.pct !== null ? `${r.pct.toFixed(1)}%` : "—") : formatCurrency(r.raised)}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">{anyPoll ? "polling average" : "raised"}</div>
+                  <div className="text-[11px] text-muted-foreground">{result ? "of the vote" : anyPoll ? "polling average" : "raised"}</div>
                 </div>
               ))}
             </div>

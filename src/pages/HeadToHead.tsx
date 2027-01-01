@@ -6,6 +6,7 @@ import { pollingSourceLabel } from "@/states/registry";
 import { comparisonDefaults, comparisonPair } from "@/lib/headToHead";
 import CandidateCard, { type CandidateCardStats } from "@/components/CandidateCard";
 import { CandidateSummary } from "@/components/RaceSummary";
+import { raceResult } from "@/states/results";
 import { fundingSlices } from "@/lib/raceSummary";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,13 +19,15 @@ export default function HeadToHead({ statsBySlug }: { statsBySlug: Map<string, C
   const pollingQuery = useRacePolling();
   const { data: funding } = useFundingSources();
   const base = useRaceBase();
+  const result = raceResult(state.code, race);
   const candidates = candidatesQuery.data ?? [];
   const [params] = useSearchParams();
   const poll = (c: typeof candidates[number]) => {
     const pct = readCandidatePct(pollingQuery.data?.average, c.name, c.id);
     return pct !== null && Number.isFinite(pct) && pct > 0 ? pct : null;
   };
-  const defaults = comparisonDefaults(candidates, (c) => totalsQuery.data?.get(c.id)?.raised ?? 0, poll);
+  const defaults = comparisonDefaults(candidates, (c) => totalsQuery.data?.get(c.id)?.raised ?? 0, poll,
+    (c) => result?.shares[c.slug] ?? null);
   const [left, right] = comparisonPair(candidates, defaults, params.get("left"), params.get("right"));
 
   const sharedCategories = new Set(

@@ -1,5 +1,6 @@
 import { useParams, Link, Navigate } from "react-router-dom";
 import { ballotLabel, inactiveLabel } from "@/lib/candidateStatus";
+import { outcomeLabel, raceResult } from "@/states/results";
 import { useRaceBase, useRaceConfig, useStateConfig } from "@/states/StateContext";
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -63,6 +64,8 @@ export default function CandidateDetail() {
   if (candError || !candidate) return <Navigate to=".." replace />;
 
   const socialLinks = candidateSocialLinks(candidate);
+  const result = raceResult(stateCfg.code, race);
+  const outcome = inactiveLabel(candidate.status) ? null : outcomeLabel(result, candidate.slug);
 
   // Aggregate across cycles
   const totals = (summaries ?? []).reduce(
@@ -210,7 +213,18 @@ export default function CandidateDetail() {
                     {inactiveLabel(candidate.status)}
                   </span>
                 )}
-                {ballotLabel(candidate.status) && (
+                {outcome && (
+                  <span
+                    className={`text-xs px-1.5 py-0.5 rounded-sm border font-semibold ${
+                      outcome === "Won"
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {outcome} · <span className="tabular-nums">{result!.shares[candidate.slug].toFixed(1)}%</span> of the vote
+                  </span>
+                )}
+                {!outcome && ballotLabel(candidate.status) && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary border border-primary/30 font-semibold">
                     {ballotLabel(candidate.status)}
                   </span>

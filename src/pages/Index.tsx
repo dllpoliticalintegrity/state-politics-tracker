@@ -11,6 +11,8 @@ import type { CandidateCardStats } from "@/components/CandidateCard";
 import { useRaceConfig, useStateConfig } from "@/states/StateContext";
 import { pollingSourceLabel } from "@/states/registry";
 import HeadToHead from "@/pages/HeadToHead";
+import RaceResultBanner from "@/components/RaceResultBanner";
+import { raceResult } from "@/states/results";
 import FundraisingCharts from "@/components/FundraisingCharts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,6 +20,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export default function Index() {
   const stateCfg = useStateConfig();
   const race = useRaceConfig();
+  const result = raceResult(stateCfg.code, race);
   const hasPollingSource = !!race.pollingSourceUrl;
   const { data: candidates } = useCandidates();
   const { data: totalsMap } = useCandidateTotals();
@@ -89,6 +92,7 @@ export default function Index() {
         <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight leading-tight">
           {race.district ? `${stateCfg.name} ${race.title}` : `${stateCfg.name} ${race.title}'s Race`}
         </h1>
+        {result && candidates && <RaceResultBanner result={result} candidates={candidates} />}
       </section>
 
       <HeadToHead statsBySlug={statsBySlug} />
@@ -99,9 +103,9 @@ export default function Index() {
       <section className="container pb-10">
         <Card className="p-4 md:p-6">
           <div className="flex items-baseline justify-between mb-4 flex-wrap gap-2">
-            <h2 className="font-display text-xl md:text-2xl font-semibold">Polling average</h2>
+            <h2 className="font-display text-xl md:text-2xl font-semibold">{result ? "Final polling average" : "Polling average"}</h2>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              {polling?.spread && <span>Leading: {polling.spread}</span>}
+              {!result && polling?.spread && <span>Leading: {polling.spread}</span>}
               <a
                 href={race.pollingSourceUrl}
                 target="_blank"
