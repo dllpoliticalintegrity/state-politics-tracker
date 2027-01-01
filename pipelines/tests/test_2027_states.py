@@ -15,6 +15,7 @@ for p in (PIPELINES / "slcf", PIPELINES / "slcf" / "src" / "pipeline", PIPELINES
     sys.path.insert(0, str(p))
 
 import load_cf  # noqa: E402
+import mapping  # noqa: E402
 import rest  # noqa: E402
 import roster_registry  # noqa: E402
 from src.pipeline.parsers import louisiana, new_jersey, virginia  # noqa: E402
@@ -145,6 +146,30 @@ class SharedNamesTest(unittest.TestCase):
             "3": e("DOE, AL", "STATE ASSEMBLY", "2ND LEGISLATIVE DISTRICT"),
             "4": e("DOE, AL", "MAYOR", "TRENTON")})
         self.assertEqual(shared, {("DOE, AL", "2027")})
+
+    def test_virginia_small_gifts_come_from_the_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, clean = Path(tmp, "raw"), Path(tmp, "cleaned")
+            (raw / "2026_07").mkdir(parents=True), clean.mkdir()
+            def put(name, *lines):
+                (raw / "2026_07" / name).write_text("\n".join(lines) + "\n")
+            put("Report.csv", "ReportId,CommitteeCode,CommitteeName,CommitteeType,CandidateName,OfficeSought,District,"
+                "ElectionCycle,IsAmendment,AmendmentCount,StartDate,EndDate",
+                "1,CC-1,Friends of Jo,Candidate Campaign Committee,Jo Roe,Member House of Delegates,3,11/2027,False,0,"
+                "01/01/2026,06/30/2026")
+            put("ScheduleA.csv", "ReportId,FirstName,LastOrCompanyName,IsIndividual,TransactionDate,Amount",
+                "1,Al,Doe,True,03/01/2026,500.00")
+            put("ScheduleG.csv", "ReportId,AllContributionsTotal,ScheduleDTotal,UnItemizedTotal,UnItemizedInKindTotal",
+                "1,575.00,.00,75.00,.00")
+            with mock.patch.object(virginia, "RAW_DIR", raw), mock.patch.object(virginia, "CLEAN_DIR", clean):
+                virginia.run()
+            with gzip.open(clean / "contributions.csv.gz", "rt") as f:
+                rows = list(csv.DictReader(f))
+        self.assertEqual([(r["amount"], r["date"], r["state_filer_id"]) for r in rows],
+                         [("500.00", "2026-03-01", "CC-1"), ("75.00", "2026-06-30", "CC-1")])
+        table, rec = mapping.to_cf("contributions", rows[1], ["individual"], unitemized=STATES["va"]["unitemized"])
+        self.assertEqual((table, rec["contributor_last_name"], rec["contributor_type"]),
+                         ("cf_contributions", "Unitemized (small-dollar) contributions", None))
 
     def test_louisiana_other_receipts_are_not_gifts(self):
         def kind(desc, amount="10.00", typed="CONTRIB"):
