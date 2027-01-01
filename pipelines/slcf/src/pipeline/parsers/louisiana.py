@@ -93,6 +93,28 @@ def _clean(val) -> str:
     return re.sub(r"\s+", " ", (val or "").strip())
 
 
+# Schedule A-3, "Other Receipts": money that isn't a gift. The export has no
+# schedule column and types many of these rows CONTRIB like any gift, so the
+# filer's explanation is all that gives them away. Checked against the summary
+# pages of filed reports, 2027-01-01 (docs/states/louisiana.md).
+_OTHER_RECEIPT_RE = re.compile(
+    r"\b(?:interest|int\.? (?:income|earned|paid)|dividends?|refund\w*|reimburse\w*|void\w*|revers\w+|"
+    r"rebate|(?:unrealized|realized|market|investment) (?:gain|income|earnings)|rental income|"
+    r"stop payment|uncashed|returned check|bank error|carried forward|surplus)\b", re.IGNORECASE)
+
+
+def contribution_type(row: dict) -> str:
+    """ContributionType, with a CONTRIB row that is really an other receipt
+    (bank interest, a refund, a voided check) called OTHER, as the state
+    itself does for some filers. A negative row stays: it takes a returned
+    gift back out of the total, as the filer's own summary does."""
+    kind = _clean(row.get("ContributionType", ""))
+    amount = _clean(row.get("ContributionAmt", "")).lstrip("$")
+    if kind == "CONTRIB" and not amount.startswith(("-", "(")) and _OTHER_RECEIPT_RE.search(_clean(row.get("ContributionDescription", ""))):
+        return "OTHER"
+    return kind
+
+
 def _parse_date(val: str) -> str:
     """'M/D/YYYY 12:00:00 AM' or 'M/D/YYYY' → 'YYYY-MM-DD'. Returns '' on failure."""
     v = _clean(val)
@@ -232,7 +254,7 @@ def run():
                         "amount":            amount,
                         "date":              dt,
                         # ContributionType distinguishes CONTRIB / INKIND / etc.
-                        "transaction_type":  _clean(row.get("ContributionType", "")),
+                        "transaction_type":  contribution_type(row),
                         "contributor_name":  _clean(row.get("ContributorName", "")),
                         "contributor_type":  _clean(row.get("ContributorTypeCode", "")),
                         "contributor_city":  _clean(row.get("ContributorCity", "")),

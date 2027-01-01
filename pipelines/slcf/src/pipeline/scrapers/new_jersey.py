@@ -46,16 +46,12 @@ capture — see the ENDPOINT ADAPTER block). Two consequences:
   - Deduping the target list on (name, year) is mandatory, not an optimization.
     Sweeping per eid would re-fetch and duplicate every joint primary/general
     filer's entire transaction history.
-  - The two relations differ in what they give back. The EXPENSE grid returns
-    ENTITY_S on every row, so expenditures can still be pinned to one cycle.
-    The CONTRIBUTION grid does not — its CONTRIB_S is a *contributor*
-    surrogate key (the `cid` the dashboard links use), not an entity or
-    transaction id, so contributions are only ever resolvable to name+year.
-
-  A same-name collision within one election year (two different people, one
-  name, different towns) would merge into a single result set. This is a real
-  if uncommon limitation of the endpoint, not of this scraper — ELEC exposes
-  no id-scoped alternative. See docs/states/new_jersey.md § Data Notes.
+  - Both relations return ENTITY_S on every row (verified 2027-01-01), so each
+    gift and each payment is tied to its exact filer even though the query is
+    scoped by year. The contribution grid doesn't declare the column, and its
+    visible "Entity_S" header sits over CONTRIB_S, a *contributor* key (the
+    `cid` the dashboard links use), which is why this was missed until then.
+    Filers who share a name in one year are told apart by it.
 
 Caveats:
   - ELEC caps a single query at 65,000 rows ("Download Data - 65000 Max."),
@@ -256,6 +252,10 @@ CONTRIBUTION_COLS = [
     # use), not a per-transaction id. Kept for traceability; deliberately not
     # written to filing_id, which would imply a filing identifier.
     "contrib_s",          # CONTRIB_S
+    # The filer the gift went to. Not one of the grid's declared columns, but
+    # ELEC returns it on every row (verified 2027-01-01), and it is what tells
+    # two filers with the same name and election year apart.
+    "eid",                # ENTITY_S
 ]
 
 # VERIFIED 2026-08-16 against ENTITY_S=411086. The response is an ARRAY of
@@ -465,11 +465,9 @@ def _transaction_filters(relation: str, entity_name: str, year: int | str) -> di
     """ELEC's own filter fields for the contribution / expense grids.
 
     Scoped by EntityName + ElectionYears. ENTITY_S is included but left EMPTY
-    because that is exactly what the site sends — the eid on the interactive
-    page's URL never makes it into the request body. Populating it here was
-    tried and is not what the handler expects; if a future capture shows it
-    working, switching to id-scoping would remove the same-name ambiguity
-    documented in the module docstring.
+    because that is exactly what the site sends. Populating it does work on
+    the contribution route (verified 2027-01-01), but a year-wide query that
+    reads ENTITY_S off each row needs far fewer requests.
     """
     common = {
         "ENTITY_S":      "",

@@ -1,6 +1,8 @@
 """The 2027 states' loader pieces: registry rosters, amended reports, shared
 names. No network: python3 -m unittest discover -s pipelines/tests"""
 
+import csv
+import gzip
 import json
 import sys
 import tempfile
@@ -13,9 +15,10 @@ for p in (PIPELINES / "slcf", PIPELINES / "slcf" / "src" / "pipeline", PIPELINES
     sys.path.insert(0, str(p))
 
 import load_cf  # noqa: E402
+import mapping  # noqa: E402
 import rest  # noqa: E402
 import roster_registry  # noqa: E402
-from src.pipeline.parsers import new_jersey, virginia  # noqa: E402
+from src.pipeline.parsers import louisiana, new_jersey, virginia  # noqa: E402
 
 STATES = json.loads((PIPELINES / "states.json").read_text())["states"]
 
@@ -143,6 +146,64 @@ class SharedNamesTest(unittest.TestCase):
             "3": e("DOE, AL", "STATE ASSEMBLY", "2ND LEGISLATIVE DISTRICT"),
             "4": e("DOE, AL", "MAYOR", "TRENTON")})
         self.assertEqual(shared, {("DOE, AL", "2027")})
+
+    def test_virginia_small_gifts_come_from_the_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, clean = Path(tmp, "raw"), Path(tmp, "cleaned")
+            (raw / "2026_07").mkdir(parents=True), clean.mkdir()
+            def put(name, *lines):
+                (raw / "2026_07" / name).write_text("\n".join(lines) + "\n")
+            put("Report.csv", "ReportId,CommitteeCode,CommitteeName,CommitteeType,CandidateName,OfficeSought,District,"
+                "ElectionCycle,IsAmendment,AmendmentCount,StartDate,EndDate",
+                "1,CC-1,Friends of Jo,Candidate Campaign Committee,Jo Roe,Member House of Delegates,3,11/2027,False,0,"
+                "01/01/2026,06/30/2026")
+            put("ScheduleA.csv", "ReportId,FirstName,LastOrCompanyName,IsIndividual,TransactionDate,Amount",
+                "1,Al,Doe,True,03/01/2026,500.00")
+            put("ScheduleG.csv", "ReportId,AllContributionsTotal,ScheduleDTotal,UnItemizedTotal,UnItemizedInKindTotal",
+                "1,575.00,.00,75.00,.00")
+            with mock.patch.object(virginia, "RAW_DIR", raw), mock.patch.object(virginia, "CLEAN_DIR", clean):
+                virginia.run()
+            with gzip.open(clean / "contributions.csv.gz", "rt") as f:
+                rows = list(csv.DictReader(f))
+        self.assertEqual([(r["amount"], r["date"], r["state_filer_id"]) for r in rows],
+                         [("500.00", "2026-03-01", "CC-1"), ("75.00", "2026-06-30", "CC-1")])
+        table, rec = mapping.to_cf("contributions", rows[1], ["individual"], unitemized=STATES["va"]["unitemized"])
+        self.assertEqual((table, rec["contributor_last_name"], rec["contributor_type"]),
+                         ("cf_contributions", "Unitemized (small-dollar) contributions", None))
+
+    def test_louisiana_other_receipts_are_not_gifts(self):
+        def kind(desc, amount="10.00", typed="CONTRIB"):
+            return louisiana.contribution_type({"ContributionType": typed, "ContributionDescription": desc,
+                                                "ContributionAmt": amount})
+        for desc in ("Interest Earned On CD Investments", "Refund on Travel Expense", "Void Check", "Dividend Income"):
+            self.assertEqual(kind(desc), "OTHER", desc)
+        for desc in ("", "Ticket Sales", "Campaign Contribution"):
+            self.assertEqual(kind(desc), "CONTRIB", desc)
+        self.assertEqual(kind("Returned Contribution", "-500.00"), "CONTRIB")
+        self.assertEqual(kind("Refund of Contribution", "-500.00"), "CONTRIB")
+        self.assertEqual(kind("Interest", typed="IN-KIND"), "IN-KIND")
+        self.assertTrue(load_cf.is_skipped("OTHER", STATES["la"]["skip_types"]["contributions"]))
+
+    def test_new_jersey_gifts_go_to_the_filer_named_on_the_row(self):
+        # Paul Sarlo files for the Senate and for mayor under one name.
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, clean = Path(tmp, "raw"), Path(tmp, "cleaned")
+            raw.mkdir(), clean.mkdir()
+            (raw / "entities_2027.csv").write_text(
+                "eid,entity_kind,name,location,office_cmte,party,election_type,election_year\n"
+                '1,candidate,"ROE, JO",TRENTON,MAYOR,DEMOCRAT,PRIMARY,2027\n'
+                '2,candidate,"ROE, JO",1ST LEGISLATIVE DISTRICT,STATE SENATE,DEMOCRAT,PRIMARY,2027\n')
+            (raw / "contributions_2027.csv").write_text(
+                "entity_name,election_year,contributor,date,amount,eid\n"
+                '"ROE, JO",2027,A,2024-02-01T00:00:00,100,2\n'
+                '"ROE, JO",2027,B,2024-02-01T00:00:00,50,1\n'
+                '"ROE, JO",2027,C,2024-02-01T00:00:00,25,\n')
+            with mock.patch.object(new_jersey, "RAW_DIR", raw), mock.patch.object(new_jersey, "CLEAN_DIR", clean):
+                new_jersey.run()
+            with gzip.open(clean / "contributions.csv.gz", "rt") as f:
+                got = [(r["amount"], r["state_filer_id"], r["office"]) for r in csv.DictReader(f)]
+        self.assertEqual([g[:2] for g in got], [("100", "2"), ("50", "1"), ("25", "")])
+        self.assertEqual([g[2] for g in got[:2]], ["STATE SENATE", "MAYOR"])
 
 
 class DryRunOnlyTest(unittest.TestCase):

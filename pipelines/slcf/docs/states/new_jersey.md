@@ -70,12 +70,7 @@ transaction sweep is a *name + year*, not an entity id. Consequences:
   optimization: a filer who ran in both the primary and the general has two
   eids and one name, and sweeping per eid would fetch and write their entire
   transaction history twice.
-- Contributions cannot be attributed to a specific cycle (expenditures can —
-  see point 5). A filer's primary and general contributions land under one
-  committee row.
-- Two different people sharing a name in one election year would merge into a
-  single result set. Uncommon, but real, and it's a property of the endpoint —
-  ELEC exposes no id-scoped alternative.
+- Each returned row still names its exact filer in `ENTITY_S` — see point 5.
 
 **2. `columns[i][data]` is not always `columns[i][name]`.** On the contribution
 grid, `Address`→`STREET1` and `EmployerAddress`→`EMP_STREET1`. `data` is the key
@@ -98,14 +93,16 @@ too: `AmountFrom`/`AmountTo` are `""` on the contribution route and `"0"` on
 the expense one, which is why the amount bounds sit in the per-relation branch
 of `_transaction_filters()` rather than the shared block.
 
-**5. Only expenditures can be pinned to an election cycle.** The expense grid
-returns `ENTITY_S` on every row, so the parser resolves an expenditure to its
-exact per-cycle entity and only falls back to name+year. The contribution grid
-returns `CONTRIB_S`, which despite sitting under an "Entity_S" header is a
-*contributor* surrogate key — the `cid` in the dashboard's
-`?eid=…&cid=…` links — not an entity or transaction id. Contributions are
-therefore resolvable only to name+year, and `filing_id` is deliberately left
-blank for them rather than filled with a contributor id.
+**5. `ENTITY_S` comes back on every row, even where the grid doesn't show it.**
+The handlers return the whole record, not just the declared columns. The
+contribution grid's visible "Entity_S" header sits over `CONTRIB_S`, a
+*contributor* key (the `cid` in the dashboard's `?eid=…&cid=…` links), but the
+row also carries the real `ENTITY_S` (verified 2027-01-01). The scraper saves
+it as `eid` in both transaction files and the parser joins on it. Without it,
+filers who share a name in one year can't be told apart: Paul A Sarlo is both a
+State Senate filer and a Mayor of Wood-Ridge filer for 2027. Contribution files
+saved before 2027 have no `eid`; for those the parser falls back to name + year
+and leaves `state_filer_id` blank when two filers share the name.
 
 ### Confirming a route without a browser
 
@@ -170,7 +167,7 @@ malformed cert on the state's own server, not an intercepting proxy.)
 | `expenditures_{year}.csv` | expense API | Every name+year in that election year, concatenated |
 
 Entity files key on `eid`; **transaction files key on `entity_name` +
-`election_year`**, because that's the only scope the endpoints accept.
+`election_year`**, because that's the scope the endpoints accept. Both also carry `eid`.
 
 Column names in these files are **ours**, not ELEC's — they are the contract
 between the scraper and the parser, declared as `ENTITY_COLS`,
@@ -192,6 +189,7 @@ Contribution grid, display header → actual JSON key:
 | Date | `CONT_DATE` | |
 | Amount | `CONT_AMT` | |
 | Entity_S | `CONTRIB_S` | a **contributor** id (the dashboard's `cid`) — not an entity or transaction id |
+| (not shown) | `ENTITY_S` | the filer, returned on every row |
 
 Expense grid:
 
@@ -426,11 +424,8 @@ and takes `min(state_filer_id)`.
 - **`filing_id`** is the filer-supplied check number on expenditures (often
   blank) and is always blank on contributions — ELEC publishes no filing or
   transaction identifier for them.
-- **Cycle attribution differs by relation.** Expenditures resolve to an exact
-  entity via per-row `ENTITY_S`. Contributions can only be resolved to
-  name+year, so a filer's primary and general contributions land under one
-  committee row. The entity and candidate tables keep full per-cycle
-  granularity via `state_filer_id` regardless.
+- **Older contribution files have no `eid`.** They resolve to name + year only;
+  re-download the year to get exact filers.
 - **`active`** is not populated. The detail record has a status field but it
   hasn't been sampled across enough entities to map confidently.
 - **Joint candidates committees.** `entity_details_*.csv` captures the joint

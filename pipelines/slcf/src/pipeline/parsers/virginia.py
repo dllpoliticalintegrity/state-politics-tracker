@@ -20,12 +20,12 @@ Source file roles (confirmed against live downloads, 2012+ era):
   ScheduleD.csv — itemized expenditures.
   ScheduleE.csv — loans (both received and repaid — see TransactionType).
   ScheduleF.csv — unpaid obligations/debts.
-  ScheduleG.csv — per-report SUMMARY totals (contribution/expenditure/loan
-                   totals for the report) — not itemized transactions, no
-                   ReportId-level detail beyond what's already in A-F.
-                   Not parsed into any output table.
+  ScheduleG.csv — per-report SUMMARY totals. The only place gifts of $100
+                   or less appear, as one lump per report: that lump becomes
+                   a contribution row (see _schedule_g). The other totals are
+                   sums of A-F, used to check the rows (log_filed_totals).
   ScheduleH.csv — per-report summary of receipts & disbursements (running
-                   balances) — same as G, not itemized, not parsed.
+                   balances) — not itemized, not parsed.
   ScheduleI.csv — disposition of surplus/remaining funds on a final report
                    — folded into expenditures.csv.gz (it's money leaving
                    the committee, same as Schedule D).
@@ -259,6 +259,23 @@ def mark_superseded(registry: dict, periods: dict) -> int:
     return count
 
 
+def log_filed_totals(log, filed: dict, registry: dict) -> None:
+    """Compare what each current report of a candidate committee says it took
+    in and spent (Schedule G) with the rows read from it."""
+    checked, off = 0, []
+    for report_id, (raised, spent) in filed.items():
+        reg = registry[report_id]
+        if reg["superseded"] or not reg["committee_type"].lower().startswith("candidate"):
+            continue
+        checked += 1
+        gap = (round(reg["raised"] - raised, 2), round(reg["spent"] - spent, 2))
+        if any(gap):
+            off.append((max(map(abs, gap)), report_id, reg["committee_name"], gap))
+    log.info(f"  filed totals: {checked - len(off):,} of {checked:,} candidate reports match their rows")
+    for _, report_id, name, gap in sorted(off, reverse=True)[:20]:
+        log.info(f"    report {report_id} {name}: raised off by {gap[0]:,.2f}, spent by {gap[1]:,.2f}")
+
+
 def period_sort_key(period_name: str) -> tuple[int, int]:
     m = PERIOD_RE.match(period_name)
     if not m:
@@ -380,6 +397,9 @@ def run():
                         "amended":        is_amendment,
                         "state_filer_id": fid,
                         "superseded":     "",
+                        "end_date":       parse_date(row.get("EndDate", "")),
+                        "raised":         0.0,      # sums of this report's rows,
+                        "spent":          0.0,      # for log_filed_totals()
                     }
                     report_registry[report_id] = entry
                     note_amendment(latest_by_period, row, report_id, fid)
@@ -473,6 +493,8 @@ def run():
                 "election_year":  str(period_sort_key(period_dir.name)[0]) if period_dir.name else "",
                 "amended":        "",
                 "state_filer_id": "",
+                "raised":         0.0,
+                "spent":          0.0,
             }
 
         for period_dir in periods:
@@ -483,8 +505,8 @@ def run():
                 if not m:
                     continue   # Report.csv (already handled) or an unexpected file
                 letter = m.group(1).upper()
-                if letter in ("G", "H"):
-                    continue   # per-report summary totals, not itemized rows — see module docstring
+                if letter == "H":
+                    continue   # running balances — see module docstring
 
                 handler = _SCHEDULE_HANDLERS.get(letter)
                 if handler is None:
@@ -499,6 +521,9 @@ def run():
                 total_contributions += counts.get("contributions", 0)
                 total_expenditures  += counts.get("expenditures", 0)
                 total_loans         += counts.get("loans", 0)
+
+        log_filed_totals(log, {k: v["filed"] for k, v in report_registry.items() if "filed" in v},
+                         report_registry)
 
         if test_report_ids:
             log.warning(f"  suppressed {len(test_report_ids):,} VA QA/smoke-test committee "
@@ -622,6 +647,7 @@ def _schedule_a_or_b(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_
                 "raw_file":          raw_file,
                 "row_num":           row_num,
             })
+            reg["raised"] += float(amount)
             count += 1
     finally:
         raw_fh.close()
@@ -729,10 +755,54 @@ def _schedule_d(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) ->
                 "raw_file":         raw_file,
                 "row_num":          row_num,
             })
+            reg["spent"] += float(amount)
             count += 1
     finally:
         raw_fh.close()
     return {"relation": "expenditures", "rows": count, "expenditures": count}
+
+
+def _schedule_g(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) -> dict:
+    """Schedule G — the report's totals. Gifts of $100 or less are not listed
+    on Schedules A and B, only added up here, so each report's lump becomes one
+    row, dated the last day the report covers. Nothing else here is new money."""
+    raw_file = raw_file_label(path)
+    count = 0
+    raw_fh, reader = open_reader(path)
+    try:
+        for row_num, row in enumerate(reader, start=2):
+            report_id = clean(row.get("ReportId", ""))
+            reg = lookup(report_id, period_dir)
+            if reg is None or "end_date" not in reg:
+                continue   # a test filing, or a pre-2012 report with no cover sheet
+            reg["filed"] = (float(parse_amount(row.get("AllContributionsTotal", "")) or 0),
+                            float(parse_amount(row.get("ScheduleDTotal", "")) or 0))
+            for col, tx_type in (("UnItemizedTotal", "Unitemized Contributions"),
+                                 ("UnItemizedInKindTotal", "Unitemized In-Kind Contributions")):
+                amount = parse_amount(row.get(col, ""))
+                if not amount or not float(amount):
+                    continue
+                cont_w.writerow({
+                    "state":            STATE,
+                    "committee_name":   reg["committee_name"],
+                    "amount":           amount,
+                    "date":             reg["end_date"],
+                    "transaction_type": tx_type,
+                    "candidate_name":   reg["candidate_name"],
+                    "office":           reg["office"],
+                    "election_year":    reg["election_year"],
+                    "amended":          reg["amended"],
+                    "filing_id":        report_id,
+                    "state_filer_id":   reg["state_filer_id"],
+                    "superseded":       reg.get("superseded", ""),
+                    "raw_file":         raw_file,
+                    "row_num":          row_num,
+                })
+                reg["raised"] += float(amount)
+                count += 1
+    finally:
+        raw_fh.close()
+    return {"relation": "contributions", "rows": count, "contributions": count}
 
 
 _LOAN_TRANSACTION_TYPES = {"R": "Loan Received", "P": "Loan Payment"}
@@ -886,6 +956,7 @@ _SCHEDULE_HANDLERS = {
     "D": _schedule_d,
     "E": _schedule_e,
     "F": _schedule_f,
+    "G": _schedule_g,
     "I": _schedule_i,
 }
 
