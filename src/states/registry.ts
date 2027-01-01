@@ -888,7 +888,8 @@ const LIVE_CONFIG_2027: Record<string, Pick<StateConfig, "races" | "agency" | "c
   },
   // Virginia and New Jersey elect only their legislatures in 2027 (governors
   // in 2029). Rosters come from the states' own candidate committees
-  // (pipelines/load/roster_registry.py). No district maps yet.
+  // (pipelines/load/roster_registry.py); maps are Census 2024 cartographic
+  // boundaries (clipped to the shore) simplified with mapshaper (12%).
   va: {
     agency: {
       name: "Virginia Department of Elections",
@@ -896,8 +897,8 @@ const LIVE_CONFIG_2027: Record<string, Pick<StateConfig, "races" | "agency" | "c
     },
     races: [],
     chambers: [
-      { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02" },
-      { office: "state-house", title: "House of Delegates", districts: 100, generalDate: "2027-11-02" },
+      { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02", map: "/maps/va-state-senate.json" },
+      { office: "state-house", title: "House of Delegates", districts: 100, generalDate: "2027-11-02", map: "/maps/va-state-house.json" },
     ],
   },
   // Each New Jersey district elects one senator and two Assembly members, so
@@ -909,8 +910,8 @@ const LIVE_CONFIG_2027: Record<string, Pick<StateConfig, "races" | "agency" | "c
     },
     races: [],
     chambers: [
-      { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02" },
-      { office: "state-house", title: "General Assembly", districts: 40, generalDate: "2027-11-02" },
+      { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02", map: "/maps/nj-state-senate.json" },
+      { office: "state-house", title: "General Assembly", districts: 40, generalDate: "2027-11-02", map: "/maps/nj-state-house.json" },
     ],
   },
 };
