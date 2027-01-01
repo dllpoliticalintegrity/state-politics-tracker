@@ -38,8 +38,10 @@ Queried statewide, one calendar quarter at a time:
 Rows go to search_{contributions|expenditures}_{year}.csv, written as .part
 and renamed only once every window succeeded; a failure raises, so the
 scraper exits non-zero before a partial year can be parsed. The PDFs are
-still downloaded in this mode: loans (Sch-F1/F2) and committee details exist
-only there. A run without --search deletes the search files, so the parser
+still used in this mode: loans (Sch-F1/F2), committee details and the parties'
+names and addresses as filed exist only there. A report the parser has already
+read (iowa_pdf_cache) is not downloaded again, --start-year included: an
+amended report has a new filename. A run without --search deletes the search files, so the parser
 goes back to the PDFs' own schedules.
 """
 
@@ -58,6 +60,7 @@ from tqdm.contrib.logging import logging_redirect_tqdm
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
 from src.reporting.logger import get_logger
+from src.pipeline import iowa_pdf_cache as pdf_cache
 
 # =============================== paths ================================
 RAW_DIR  = PROJECT_ROOT / "data" / "Iowa" / "raw"
@@ -437,6 +440,11 @@ def run(
         else:
             done = load_manifest()
 
+        if force:
+            pdf_cache.clear()
+        pdf_cache.drop_old_versions()
+        kept = 0
+
         # ── Download PDFs ─────────────────────────────────────────────
         today = datetime.today().strftime("%Y-%m-%d")
 
@@ -471,21 +479,25 @@ def run(
                             bar.set_postfix_str(filename[:40], refresh=False)
                             continue
 
-                    log.file_download_start(filename=filename)
-                    t_file = time.perf_counter()
+                    already_read = search and pdf_cache.has(filename)
+                    if already_read:
+                        kept += 1
+                    else:
+                        log.file_download_start(filename=filename)
+                        t_file = time.perf_counter()
 
-                    ok = download_pdf(session, file_url, dest, log)
-                    if not ok:
-                        files_err += 1
-                        bar.set_postfix_str(f"ERR:{filename[:30]}", refresh=False)
-                        continue
+                        ok = download_pdf(session, file_url, dest, log)
+                        if not ok:
+                            files_err += 1
+                            bar.set_postfix_str(f"ERR:{filename[:30]}", refresh=False)
+                            continue
 
-                    log.file_download_ok(
-                        filename=filename,
-                        bytes=dest.stat().st_size,
-                        rows=0,    # PDFs don't have a meaningful "row count" at scrape time
-                        duration_s=round(time.perf_counter() - t_file, 2),
-                    )
+                        log.file_download_ok(
+                            filename=filename,
+                            bytes=dest.stat().st_size,
+                            rows=0,    # PDFs don't have a meaningful "row count" at scrape time
+                            duration_s=round(time.perf_counter() - t_file, 2),
+                        )
 
                     # Upsert manifest — remove old entry for same file_id if any
                     # (handles the case where a filing was amended and filename changed)
@@ -504,6 +516,8 @@ def run(
                         "downloaded_at":      today,
                     })
                     done[filename] = {}
+                    if already_read:
+                        continue
                     files_ok += 1
                     bar.set_postfix_str(filename[:40], refresh=False)
 
@@ -511,7 +525,7 @@ def run(
                     time.sleep(0.05)
 
         duration = round(time.perf_counter() - t0, 1)
-        log.info(f"Done in {duration}s — {files_ok:,} downloaded, {files_err} errors")
+        log.info(f"Done in {duration}s — {files_ok:,} downloaded, {kept:,} already read, {files_err} errors")
         log._emit("scrape_completed", status="completed", duration_s=duration,
                   files_ok=files_ok, files_err=files_err)
 

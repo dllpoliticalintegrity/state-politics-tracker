@@ -96,6 +96,7 @@ import io
 import re
 import sys
 import time
+from contextlib import nullcontext
 from datetime import date, datetime
 from pathlib import Path
 
@@ -106,6 +107,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / "src" / "pipeline"))
 from src.reporting.logger import get_logger
 import columns as C
+import iowa_pdf_cache as pdf_cache
 import utils
 
 csv.field_size_limit(sys.maxsize)
@@ -414,6 +416,21 @@ def parse_pdf_header(pdf: pdfplumber.PDF) -> dict:
         if len(row) == 2 and row[0] and row[1] and clean(str(row[0])).startswith("Schedule ")
     }
     return meta
+
+
+def schedule_tables(pdf: pdfplumber.PDF, cmte_meta: dict, search: bool):
+    """Yield (schedule, table) for a report's schedules, pages 2 on. Search
+    mode reads only the loan schedules, and only in reports whose summary
+    shows loans."""
+    if search and not has_loan_schedules(cmte_meta):
+        return
+    for page in pdf.pages[1:]:
+        tables = page.extract_tables()
+        page.close()     # release the page's layout cache
+        for tbl in tables:
+            sch = classify_table(tbl)
+            if sch is not None and (not search or sch in ("F1", "F2")):
+                yield sch, tbl
 
 
 def has_loan_schedules(cmte_meta: dict) -> bool:
@@ -794,7 +811,10 @@ def build_filed_index(pdfs: list[Path], api_index: dict, wanted: set[str], log) 
         if not code:
             continue
         try:
-            entries = filed_records(pdf_path)
+            entries = pdf_cache.load(pdf_path.name, "lines")
+            if entries is None:
+                entries = filed_records(pdf_path)
+                pdf_cache.save(pdf_path.name, "lines", entries)
         except Exception as e:          # an unreadable report: its rows keep the database's values
             failed += 1
             log.warning(f"  as-filed text: {pdf_path.name}: {e}")
@@ -1035,7 +1055,8 @@ def run():
             key=lambda fn: (api_index[fn].get("period_year", ""), fn),
         )
         pdfs = [RAW_DIR / fn for fn in manifest_files
-                if (RAW_DIR / fn).exists() and (RAW_DIR / fn).stat().st_size > 0]
+                if pdf_cache.has(fn)
+                or ((RAW_DIR / fn).exists() and (RAW_DIR / fn).stat().st_size > 0)]
 
         log.info(f"  PDFs to parse: {len(pdfs):,}")
 
@@ -1107,9 +1128,11 @@ def run():
             row_num    = 1   # 1-based row counter across all tables in this PDF
 
             try:
-                with pdfplumber.open(pdf_path) as pdf:
+                # Search mode keeps what it read from a report (iowa_pdf_cache).
+                kept = pdf_cache.load(raw_file, "tables") if search else None
+                with (nullcontext() if kept else pdfplumber.open(pdf_path)) as pdf:
                     # ── Page 1: committee metadata ─────────────────────
-                    cmte_meta = parse_pdf_header(pdf)
+                    cmte_meta = kept[0] if kept else parse_pdf_header(pdf)
 
                     # Fall back to manifest data when header parse is sparse
                     cmte_code = (cmte_meta.get("committee_code")
@@ -1189,59 +1212,54 @@ def run():
                             candidates_written += 1
 
                     # ── Pages 2+: schedule data ────────────────────────
-                    # Search mode reads only the loan schedules, and only in
-                    # reports whose summary shows loans.
-                    pages = pdf.pages[1:]
-                    if search and not has_loan_schedules(cmte_meta):
-                        pages = []
-                    for page in pages:
-                        tables = page.extract_tables()
-                        page.close()     # release the page's layout cache
-                        for tbl in tables:
-                            sch = classify_table(tbl)
-                            if sch is None or (search and sch not in ("F1", "F2")):
-                                continue
+                    if kept:
+                        schedules = kept[1]
+                    else:
+                        schedules = schedule_tables(pdf, cmte_meta, search)
+                        if search:
+                            schedules = list(schedules)
+                            pdf_cache.save(raw_file, "tables", [cmte_meta, schedules])
+                    for sch, tbl in schedules:
+                        for data_row in tbl[1:]:   # skip header row
+                            row_num += 1
 
-                            for data_row in tbl[1:]:   # skip header row
-                                row_num += 1
+                            if sch == "A":
+                                rec = parse_sch_a_row(data_row, raw_file, row_num,
+                                                      cmte_meta, api_meta)
+                                if rec:
+                                    cont_w.writerow(rec)
+                                    cont_count += 1
 
-                                if sch == "A":
-                                    rec = parse_sch_a_row(data_row, raw_file, row_num,
-                                                          cmte_meta, api_meta)
-                                    if rec:
-                                        cont_w.writerow(rec)
-                                        cont_count += 1
+                            elif sch == "B":
+                                rec = parse_sch_b_row(data_row, raw_file, row_num,
+                                                      cmte_meta, api_meta)
+                                if rec:
+                                    expn_w.writerow(rec)
+                                    expn_count += 1
 
-                                elif sch == "B":
-                                    rec = parse_sch_b_row(data_row, raw_file, row_num,
-                                                          cmte_meta, api_meta)
-                                    if rec:
-                                        expn_w.writerow(rec)
-                                        expn_count += 1
+                            elif sch == "E":
+                                rec = parse_sch_e_row(data_row, raw_file, row_num,
+                                                      cmte_meta, api_meta)
+                                if rec:
+                                    cont_w.writerow(rec)
+                                    cont_count += 1
 
-                                elif sch == "E":
-                                    rec = parse_sch_e_row(data_row, raw_file, row_num,
-                                                          cmte_meta, api_meta)
-                                    if rec:
-                                        cont_w.writerow(rec)
-                                        cont_count += 1
+                            elif sch == "F1":
+                                rec = parse_sch_f1_row(data_row, raw_file, row_num,
+                                                       cmte_meta, api_meta)
+                                if rec and search:
+                                    cont_w.writerow(loan_as_contribution(rec))
+                                    cont_count += 1
+                                elif rec:
+                                    loan_w.writerow(rec)
+                                    loan_count += 1
 
-                                elif sch == "F1":
-                                    rec = parse_sch_f1_row(data_row, raw_file, row_num,
-                                                           cmte_meta, api_meta)
-                                    if rec and search:
-                                        cont_w.writerow(loan_as_contribution(rec))
-                                        cont_count += 1
-                                    elif rec:
-                                        loan_w.writerow(rec)
-                                        loan_count += 1
-
-                                elif sch == "F2":
-                                    rec = parse_sch_f2_row(data_row, raw_file, row_num,
-                                                           cmte_meta, api_meta)
-                                    if rec:
-                                        loan_w.writerow(rec)
-                                        loan_count += 1
+                            elif sch == "F2":
+                                rec = parse_sch_f2_row(data_row, raw_file, row_num,
+                                                       cmte_meta, api_meta)
+                                if rec:
+                                    loan_w.writerow(rec)
+                                    loan_count += 1
 
             except Exception as e:
                 log.warning(f"  Error parsing {raw_file}: {e}")
@@ -1255,7 +1273,7 @@ def run():
             log.file_parsed(raw_file, "pdf",
                             cont_count + expn_count + loan_count,
                             duration_s=round(time.perf_counter() - ft, 3),
-                            bytes=pdf_path.stat().st_size)
+                            bytes=pdf_path.stat().st_size if pdf_path.exists() else 0)
 
         if parse_errors:
             log.warning(f"  {parse_errors} PDFs failed to parse")

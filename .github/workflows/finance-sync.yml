@@ -122,6 +122,24 @@ jobs:
           key: az-committee-details-${{ steps.azcache.outputs.month }}-${{ github.run_id }}
           restore-keys: az-committee-details-${{ steps.azcache.outputs.month }}-
 
+      # Iowa reads ~2,800 report PDFs (589 MB, ~13 min) for loans, committee
+      # details and names as filed. What was read is kept between runs
+      # (pipelines/slcf/src/pipeline/iowa_pdf_cache.py), so a night reads only
+      # the new reports. Each month starts from scratch, like Arizona's. Not
+      # saved with always(): an entry is complete or absent, so a failed run's
+      # are good, but a cancelled run shouldn't upload.
+      - name: Iowa report cache key
+        id: iacache
+        if: matrix.state == 'ia'
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Iowa reports already read
+        if: matrix.state == 'ia'
+        uses: actions/cache/restore@v4
+        with:
+          path: pipelines/slcf/data/Iowa/pdf_cache
+          key: ia-reports-${{ steps.iacache.outputs.month }}-${{ github.run_id }}
+          restore-keys: ia-reports-${{ steps.iacache.outputs.month }}-
+
       - name: SLCF sync + load
         env:
           SUPABASE_URL: https://lohxdfrxnxuxjdvvyfjc.supabase.co
@@ -153,6 +171,13 @@ jobs:
         with:
           path: pipelines/slcf/data/Arizona/raw/az_committee_details.csv
           key: az-committee-details-${{ steps.azcache.outputs.month }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save Iowa reports already read
+        if: ${{ !cancelled() && matrix.state == 'ia' && hashFiles('pipelines/slcf/data/Iowa/pdf_cache/**') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: pipelines/slcf/data/Iowa/pdf_cache
+          key: ia-reports-${{ steps.iacache.outputs.month }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # SLCF's per-run log.jsonl + validation JSON, and a dry run's reconciliation.
       - uses: actions/upload-artifact@v4
