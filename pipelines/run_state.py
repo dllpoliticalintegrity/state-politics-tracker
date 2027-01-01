@@ -32,6 +32,11 @@ lose a contribution or expenditure, so those tables still prune and only the
 outside-spending prune is held back. Before this, one timed-out IE file kept
 Arizona's relabelled small-gift lumps from replacing their old copies, and
 both stayed live (2026-10-19).
+
+`ie_all_or_nothing` (Georgia): after any scrape error the outside-spending
+tables are not touched at all, and the job still ends red. Georgia's spending
+export lists the same buys as its outside-spending search under ids the loader
+builds differently, so loading one without the other duplicates them.
 """
 
 import argparse
@@ -161,6 +166,7 @@ def main(argv=None):
                  f"only a --dry-run runs SLCF for it")
     if not args.dry_run and entry.get("dry_run_only"):
         sys.exit(f"{st}: dry_run_only in states.json — run with --dry-run")
+    hold_ie = False
     try:
         errors = sync(st, entry)
         load_args = ["--state", st]
@@ -172,6 +178,9 @@ def main(argv=None):
                   f"this run, so a missing file can't delete live rows. First: {errors[0]}",
                   flush=True)
             load_args += flags
+            hold_ie = bool(entry.get("ie") and entry.get("ie_all_or_nothing"))
+            if hold_ie:
+                load_args.append("--no-ie")
         if args.dry_run:
             load_args.append("--dry-run")
         if args.report:
@@ -179,6 +188,9 @@ def main(argv=None):
         rc = load_cf.main(load_args)
         if rc:
             raise RuntimeError(f"loader exited {rc}")
+        if hold_ie:
+            raise RuntimeError("contributions and expenditures loaded; outside spending left "
+                               f"as it was, because the scrape was incomplete ({errors[0]})")
     except (Exception, SystemExit) as ex:  # noqa: BLE001 — soft-fail decides below
         if isinstance(ex, SystemExit) and ex.code in (0, None):
             return 0

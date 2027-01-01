@@ -346,6 +346,31 @@ class PruneGuard(unittest.TestCase):
             self.assertIn(f"old{i}", deleted[0])
 
 
+class PartialLoad(unittest.TestCase):
+    def test_a_short_run_is_refused_before_anything_is_written(self):
+        # Georgia 2027-01-01: 1,018 rows against 2,221 live. The rows were
+        # upserted before the refusal, and 294 of them had new ids.
+        from unittest import mock
+        import rest
+        live = [{"id": f"u{i}", "source_txn_id": f"ga:{i}:x"} for i in range(20)]
+        new = [{"ie_filer_ident": "ga:1", "source_txn_id": f"ga:{i}:y", "amount": 1.0,
+                "target_candidate_id": "c", "support_oppose": "S"} for i in range(9)]
+        stats = {k: 0 for k in ("ie_rows", "matched", "repeated", "refiled", "unmatched",
+                                "unmatched_targets", "no_spender")}
+        with mock.patch.object(ie, "ie_rows", return_value=(new, stats)), \
+             mock.patch.object(ie, "ie_committees", return_value=[{"filer_ident": "ga:1"}]), \
+             mock.patch.object(ie, "ie_contributions", return_value=[]), \
+             mock.patch.object(rest, "get_all", return_value=live), \
+             mock.patch.object(rest, "upsert") as upsert, \
+             mock.patch.object(rest, "delete") as delete:
+            with self.assertRaises(SystemExit):
+                ie.load_ie("ga", {}, Path("."), [], False, "2025-01-01", "2026",
+                           mapping.TxnIds("ga"), lambda _d, t: [], log=lambda *a: None,
+                           do_prune=True, min_share=0.9)
+        upsert.assert_not_called()
+        delete.assert_not_called()
+
+
 class SameNameCandidates(unittest.TestCase):
     def test_the_row_still_on_the_ballot_wins(self):
         # Arizona, 2026-10-20: Andy Biggs for governor and a stale SD12 row

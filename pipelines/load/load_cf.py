@@ -266,7 +266,7 @@ def live_stats(st, refs):
             rows = rest.get_keyset(
                 f"{cf_table}?select=id,source_txn_id,amount,{dcol}"
                 f"&source=eq.slcf&candidate_id=eq.{cid}",
-                by_amount=cf_table == "cf_contributions")
+                by_date=dcol if cf_table == "cf_contributions" else None)
             for r in rows:
                 add(stats[(slug, cf_table)], float(r["amount"] or 0), r[dcol],
                     r["source_txn_id"])
@@ -395,6 +395,9 @@ def main(argv=None):
     ap.add_argument("--prune-ie", action=argparse.BooleanOptionalAction, default=None,
                     help="prune the outside-spending tables too (default: same as --prune); "
                          "run_state.py passes --no-prune-ie when only an IE file failed")
+    ap.add_argument("--ie", action=argparse.BooleanOptionalAction, default=True,
+                    help="--no-ie leaves the outside-spending tables as they are; run_state.py "
+                         "passes it after a scrape error in an ie_all_or_nothing state")
     args = ap.parse_args(argv)
     st = args.state.lower()
 
@@ -480,11 +483,15 @@ def main(argv=None):
     # targeting the tracked candidates, their spenders and the spenders'
     # receipts -> cf_ie_* (pipelines/load/ie.py). Needs committees.csv, so
     # run_state scrapes entities as well for these states.
-    if entry.get("ie"):
+    if entry.get("ie") and not args.ie:
+        print("   outside spending: left as it was (--no-ie)", flush=True)
+    elif entry.get("ie"):
         cands = rest.get_all(f"cf_candidates?state=eq.{st}&select=id,slug,name,committee_name,status&order=id")
         ie.load_ie(st, entry, clean_dir, cands, args.dry_run, since, entry.get("cycle", "2026"),
                    mapping.TxnIds(st, entry.get("id_format")), open_table,
-                   do_prune=do_prune_ie, min_share=entry.get("prune_min_share", PRUNE_MIN_SHARE))
+                   do_prune=do_prune_ie,
+                   min_share=entry.get("ie_prune_min_share",
+                                       entry.get("prune_min_share", PRUNE_MIN_SHARE)))
     return 0
 
 

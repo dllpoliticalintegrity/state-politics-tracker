@@ -62,32 +62,41 @@ def get_all(path, page=1000):
         start += page
 
 
-def get_keyset(path, page=1000, by_amount=False):
+def get_keyset(path, page=1000, by_date=None):
     """GET every row of `path` (filters + select, which must include id — and
-    amount when by_amount), paging on the last row seen instead of an OFFSET,
-    so a page's cost doesn't grow with its depth and stays inside the anon
-    role's 3 s statement timeout.
+    the by_date column when given), paging on the last row seen instead of an
+    OFFSET, so a page's cost doesn't grow with its depth and stays inside the
+    API's 8 s statement timeout.
 
-    by_amount pages on (amount desc, id): for a candidate_id filter on
-    cf_contributions that walks idx_cf_contributions_candidate_amount, where
-    paging on id alone makes Postgres sort every one of the candidate's rows
-    for every page (60k+ for a governor's race).
+    by_date names a date column to page on (date desc, id): for a candidate_id
+    filter on cf_contributions that walks idx_cf_contributions_candidate_date,
+    where paging on id alone makes Postgres sort every one of the candidate's
+    rows for every page (60k+ for a governor's race). Undated rows are read
+    last, paged on id.
 
-    The cursor also carries amount <= the last amount, which the or=() already
-    implies: Postgres can't turn the or=() into an index range, so without it
-    every page scanned the candidate's index from the top and filtered, and
-    deep pages outran the 8 s statement timeout (Rob Sand, ~310k rows: 10 s
-    for one page, HTTP 500 57014, every night from 2026-10-28). With it a page
-    reads the rest of the last amount's ties plus the next 1,000 rows (124 ms
-    for that page)."""
+    A page has to read every remaining row that ties with the cursor, so the
+    column must not repeat much. This paged on amount until 2027-01-01: Rob
+    Sand (~310k rows) has tens of thousands of gifts at each common small
+    amount, one page read 72k rows from disk in 7 s, and Iowa's import failed
+    when four of them passed 8 s. His busiest day holds 8,180 rows (0.13 s).
+
+    The cursor also carries date <= the last date, which the or=() already
+    implies: Postgres can't turn the or=() into an index range by itself."""
+    if by_date:
+        rows = _keyset_pages(f"{path}&{by_date}=not.is.null", page, by_date)
+        return rows + _keyset_pages(f"{path}&{by_date}=is.null", page)
+    return _keyset_pages(path, page)
+
+
+def _keyset_pages(path, page, col=None):
     rows, last = [], None
-    order = "amount.desc,id.asc" if by_amount else "id.asc"
+    order = f"{col}.desc,id.asc" if col else "id.asc"
     while True:
         if last is None:
             cursor = ""
-        elif by_amount:
-            a, i = last["amount"], last["id"]
-            cursor = f"&amount=lte.{a}&or=(amount.lt.{a},and(amount.eq.{a},id.gt.{i}))"
+        elif col:
+            v, i = last[col], last["id"]
+            cursor = f"&{col}=lte.{v}&or=({col}.lt.{v},and({col}.eq.{v},id.gt.{i}))"
         else:
             cursor = f"&id=gt.{last['id']}"
         chunk = json.loads(http(
