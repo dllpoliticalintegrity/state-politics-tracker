@@ -111,6 +111,21 @@ class AmendedReportsTest(unittest.TestCase):
         # Two identical gifts on the latest report are two gifts.
         self.assertEqual([t for t, _, _ in rows], ["cf_contributions"] * 2 + ["cf_expenditures"])
 
+    def test_since_by_filer_starts_one_filer_later(self):
+        gift = {"contributor_name": "JANE DOE", "contributor_type": "INDIVIDUAL", "amount": "100",
+                "transaction_type": "CONTRIB"}
+        rows_in = [dict(gift, state_filer_id=f, date=d) for f in ("HARMON,MIKE", "BALL,ALLISON")
+                   for d in ("2025-11-26", "2026-11-01")]
+
+        class Reader(list):
+            fieldnames = ["state_filer_id"]
+        refs = {load_cf.ref_key("ky", "HARMON,MIKE"): ("1", "harmon"),
+                load_cf.ref_key("ky", "BALL,ALLISON"): ("2", "ball")}
+        with mock.patch.object(load_cf, "open_table",
+                               side_effect=lambda d, t: Reader(rows_in if t == "contributions" else [])):
+            slugs = [slug for _, slug, _ in load_cf.rows_for_state("ky", STATES["ky"], None, refs)]
+        self.assertEqual(sorted(slugs), ["ball", "ball", "harmon"])
+
     def test_skip_types_prefix(self):
         skips = {"other receipt*", "interest"}
         self.assertTrue(load_cf.is_skipped("Other Receipt: refund", skips))

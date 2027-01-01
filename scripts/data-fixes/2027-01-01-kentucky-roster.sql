@@ -21,12 +21,13 @@
 --     (Wilson's House account is under NICOLAS, so he has both spellings).
 -- A key that KREF spells differently matches nothing, so the page reads as
 -- having no money yet. Check these nine after the next quarterly reports.
--- Harmon's only row so far is a -$864 entry of 2025-11-26 on his old account.
+-- Harmon's rows of 2025-11-26 close his old account and are not this race's
+-- money: states.json since_by_filer starts him at 2026-10-01.
 --
 -- No title is set except for people holding the office they are running for.
 -- Safe to run twice: existing slugs are left alone.
 --
--- NOT YET APPLIED. For the tracker project (lohxdfrxnxuxjdvvyfjc).
+-- Applied 2027-01-01, with approval. For the tracker project (lohxdfrxnxuxjdvvyfjc).
 
 begin;
 

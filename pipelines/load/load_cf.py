@@ -178,6 +178,9 @@ def rows_for_state(st, entry, clean_dir, refs):
     if bad:
         raise SystemExit(f"{st}: loan_records maps to {sorted(bad)}; "
                          f"use one of {mapping.LOAN_RECORD_TABLES}")
+    # since_by_filer: a later start for one filer, where its account was last
+    # used for another race inside the state's window (KY's Mike Harmon).
+    since_by_filer = {k.upper(): v for k, v in entry.get("since_by_filer", {}).items()}
     seen = set()
     counts = defaultdict(int)
     # rereports: true = contributions only; or the list of tables it covers.
@@ -220,7 +223,7 @@ def rows_for_state(st, entry, clean_dir, refs):
                 counts["skip_type"] += 1
                 continue
             date = mapping.iso_date(row.get("date"))
-            if not date or date < since:
+            if not date or date < max(since, since_by_filer.get(fid.upper(), since)):
                 counts["before_since"] += 1
                 continue
             out = mapping.to_cf(t, row, individual_types, category_field, unitemized,
