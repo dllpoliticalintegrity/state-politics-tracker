@@ -208,8 +208,9 @@ class SharedNamesTest(unittest.TestCase):
 
 class DryRunOnlyTest(unittest.TestCase):
     def test_new_states_cannot_load_yet(self):
-        for st in ("la", "va", "nj"):
+        for st in ("la", "va"):
             self.assertTrue(STATES[st]["dry_run_only"], st)
+        self.assertNotIn("dry_run_only", STATES["nj"])
 
 
 if __name__ == "__main__":
