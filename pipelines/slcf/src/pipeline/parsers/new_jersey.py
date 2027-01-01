@@ -19,13 +19,10 @@ Notes:
     makes id_model="committee": assign_person_ids groups on
     (state, candidate_name, office, district) and takes min(state_filer_id).
 
-  - **Transactions join on (entity_name, election_year), not on the entity id.**
-    ELEC's transaction endpoints scope by EntityName + ElectionYears and ignore
-    ENTITY_S (see scrapers/new_jersey.py), so a transaction row simply cannot
-    be attributed to one cycle. load_entities() therefore returns two views of
-    the registry — by_eid for the entity tables, by_name_year for the
-    transaction join. The practical effect is that a filer's primary and
-    general contributions land under one committee row rather than two.
+  - Transactions join on the entity id (ENTITY_S), which ELEC returns on every
+    contribution and expenditure row. Contribution files saved before 2027
+    lack it, so load_entities() also returns by_name_year, the fallback join on
+    (entity_name, election_year). See shared_names() for its limit.
 
   - There is no separate candidate registry. A candidate and their committee
     are the same ELEC record, so entities_*.csv feeds BOTH candidates.csv.gz
@@ -388,9 +385,9 @@ def _same_filer(a: dict, b: dict) -> bool:
 
 
 def shared_names(by_eid: dict) -> set[tuple[str, str]]:
-    """(name, year) pairs used by more than one filer. ELEC scopes
-    contributions by name and year only, so a gift under such a name can't be
-    tied to either filer and must not be credited to one of them."""
+    """(name, year) pairs used by more than one filer. A row without ENTITY_S
+    under such a name can't be tied to either filer and must not be credited
+    to one of them."""
     first: dict[tuple[str, str], dict] = {}
     shared = set()
     for rec in by_eid.values():
@@ -459,7 +456,7 @@ def run():
         shared = shared_names(entities)
         if shared:
             log.warning(f"  {len(shared):,} name+year pairs are used by more than one filer — "
-                        f"their contributions carry no state_filer_id")
+                        f"rows under them that lack ENTITY_S carry no state_filer_id")
 
         def filer_id(row: dict, ent: dict) -> str:
             """The entity id of a row matched by name and year, unless that
@@ -513,7 +510,10 @@ def run():
 
             with open(path, newline="", encoding="utf-8", errors="replace") as f:
                 for row_num, row in enumerate(csv.DictReader(f), start=2):
-                    ent = lookup(row)
+                    # Rows carry ENTITY_S, so use the exact filer. Files saved
+                    # before 2027 don't have it and match on name + year.
+                    eid = clean(row.get("eid"))
+                    ent = entities.get(eid) or lookup(row)
 
                     _street, city, st, zipc = split_address(row.get("address"))
 
@@ -525,7 +525,7 @@ def run():
                                       or utils.clean_name(ent.get("name", ""))
                                       or utils.clean_name(row.get("recipient", "")))
 
-                    res = resolved_by_name_year.get(
+                    res = resolved_by_eid.get(eid) or resolved_by_name_year.get(
                         (utils.clean_name(row.get("entity_name", "")),
                          parse_year(row.get("election_year"))), _EMPTY)
                     cont_w.writerow({
@@ -549,7 +549,7 @@ def run():
                         "office":            res["office"],
                         "election_year":     ent.get("election_year")
                                              or parse_year(row.get("election_year")),
-                        "state_filer_id":    filer_id(row, ent),
+                        "state_filer_id":    eid or filer_id(row, ent),
                         # No filing_id: ELEC exposes no filing identifier on
                         # contributions. CONTRIB_S looks like one but is a
                         # CONTRIBUTOR surrogate key (the dashboard's `cid`),

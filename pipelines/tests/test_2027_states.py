@@ -1,6 +1,8 @@
 """The 2027 states' loader pieces: registry rosters, amended reports, shared
 names. No network: python3 -m unittest discover -s pipelines/tests"""
 
+import csv
+import gzip
 import json
 import sys
 import tempfile
@@ -15,7 +17,7 @@ for p in (PIPELINES / "slcf", PIPELINES / "slcf" / "src" / "pipeline", PIPELINES
 import load_cf  # noqa: E402
 import rest  # noqa: E402
 import roster_registry  # noqa: E402
-from src.pipeline.parsers import new_jersey, virginia  # noqa: E402
+from src.pipeline.parsers import louisiana, new_jersey, virginia  # noqa: E402
 
 STATES = json.loads((PIPELINES / "states.json").read_text())["states"]
 
@@ -143,6 +145,40 @@ class SharedNamesTest(unittest.TestCase):
             "3": e("DOE, AL", "STATE ASSEMBLY", "2ND LEGISLATIVE DISTRICT"),
             "4": e("DOE, AL", "MAYOR", "TRENTON")})
         self.assertEqual(shared, {("DOE, AL", "2027")})
+
+    def test_louisiana_other_receipts_are_not_gifts(self):
+        def kind(desc, amount="10.00", typed="CONTRIB"):
+            return louisiana.contribution_type({"ContributionType": typed, "ContributionDescription": desc,
+                                                "ContributionAmt": amount})
+        for desc in ("Interest Earned On CD Investments", "Refund on Travel Expense", "Void Check", "Dividend Income"):
+            self.assertEqual(kind(desc), "OTHER", desc)
+        for desc in ("", "Ticket Sales", "Campaign Contribution"):
+            self.assertEqual(kind(desc), "CONTRIB", desc)
+        self.assertEqual(kind("Returned Contribution", "-500.00"), "CONTRIB")
+        self.assertEqual(kind("Refund of Contribution", "-500.00"), "CONTRIB")
+        self.assertEqual(kind("Interest", typed="IN-KIND"), "IN-KIND")
+        self.assertTrue(load_cf.is_skipped("OTHER", STATES["la"]["skip_types"]["contributions"]))
+
+    def test_new_jersey_gifts_go_to_the_filer_named_on_the_row(self):
+        # Paul Sarlo files for the Senate and for mayor under one name.
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, clean = Path(tmp, "raw"), Path(tmp, "cleaned")
+            raw.mkdir(), clean.mkdir()
+            (raw / "entities_2027.csv").write_text(
+                "eid,entity_kind,name,location,office_cmte,party,election_type,election_year\n"
+                '1,candidate,"ROE, JO",TRENTON,MAYOR,DEMOCRAT,PRIMARY,2027\n'
+                '2,candidate,"ROE, JO",1ST LEGISLATIVE DISTRICT,STATE SENATE,DEMOCRAT,PRIMARY,2027\n')
+            (raw / "contributions_2027.csv").write_text(
+                "entity_name,election_year,contributor,date,amount,eid\n"
+                '"ROE, JO",2027,A,2024-02-01T00:00:00,100,2\n'
+                '"ROE, JO",2027,B,2024-02-01T00:00:00,50,1\n'
+                '"ROE, JO",2027,C,2024-02-01T00:00:00,25,\n')
+            with mock.patch.object(new_jersey, "RAW_DIR", raw), mock.patch.object(new_jersey, "CLEAN_DIR", clean):
+                new_jersey.run()
+            with gzip.open(clean / "contributions.csv.gz", "rt") as f:
+                got = [(r["amount"], r["state_filer_id"], r["office"]) for r in csv.DictReader(f)]
+        self.assertEqual([g[:2] for g in got], [("100", "2"), ("50", "1"), ("25", "")])
+        self.assertEqual([g[2] for g in got[:2]], ["STATE SENATE", "MAYOR"])
 
 
 class DryRunOnlyTest(unittest.TestCase):

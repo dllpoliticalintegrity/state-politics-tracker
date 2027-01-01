@@ -259,6 +259,37 @@ def mark_superseded(registry: dict, periods: dict) -> int:
     return count
 
 
+def note_summary(summaries: dict, path: Path, letter: str) -> None:
+    """Keep a report's own filed totals (Schedule G or H) by ReportId."""
+    raw_fh, reader = open_reader(path)
+    try:
+        for row in reader:
+            summaries[clean(row.get("ReportId", "")), letter] = row
+    finally:
+        raw_fh.close()
+
+
+def log_summaries(log, summaries: dict, registry: dict) -> None:
+    """Print the filed totals of the current reports of 2027 candidates, to
+    compare with what the itemized schedules add up to."""
+    totals: dict[tuple, float] = {}
+    shown = set()
+    for (report_id, letter), row in summaries.items():
+        reg = registry.get(report_id)
+        if not reg or reg["superseded"] or reg["election_year"] != "2027" \
+                or not reg["committee_type"].lower().startswith("candidate"):
+            continue
+        if letter not in shown:
+            shown.add(letter)
+            log.info(f"  Schedule{letter} sample: {dict(row)}")
+        for col, val in row.items():
+            amount = parse_amount(val or "")
+            if col and col != "ReportId" and amount:
+                totals[letter, col] = totals.get((letter, col), 0.0) + float(amount)
+    for (letter, col), amount in totals.items():
+        log.info(f"  Schedule{letter} {col}: {amount:,.2f}")
+
+
 def period_sort_key(period_name: str) -> tuple[int, int]:
     m = PERIOD_RE.match(period_name)
     if not m:
@@ -475,6 +506,7 @@ def run():
                 "state_filer_id": "",
             }
 
+        summaries: dict[tuple, dict] = {}      # (ReportId, "G"/"H") -> filed totals
         for period_dir in periods:
             for path in sorted(period_dir.iterdir()):
                 if not path.is_file():
@@ -484,6 +516,7 @@ def run():
                     continue   # Report.csv (already handled) or an unexpected file
                 letter = m.group(1).upper()
                 if letter in ("G", "H"):
+                    note_summary(summaries, path, letter)
                     continue   # per-report summary totals, not itemized rows — see module docstring
 
                 handler = _SCHEDULE_HANDLERS.get(letter)
@@ -499,6 +532,8 @@ def run():
                 total_contributions += counts.get("contributions", 0)
                 total_expenditures  += counts.get("expenditures", 0)
                 total_loans         += counts.get("loans", 0)
+
+        log_summaries(log, summaries, report_registry)
 
         if test_report_ids:
             log.warning(f"  suppressed {len(test_report_ids):,} VA QA/smoke-test committee "
