@@ -2,7 +2,7 @@ import { Card } from "@/components/ui/card";
 import { useStateConfig } from "@/states/StateContext";
 import { SITE_STATE, isSingleStateSite } from "@/states/site";
 import { useSiteConfig } from "@/hooks/useSiteConfig";
-import { pollingSourceLabel } from "@/states/registry";
+import { pollingSourceLabel, stateElectionYear } from "@/states/registry";
 import { usePublishedSites } from "@/hooks/usePublishedSites";
 import { stateGuide } from "@/states/guides";
 import StateRulesGuide from "@/components/StateRulesGuide";
@@ -35,7 +35,7 @@ export default function About() {
         <p className="text-base text-muted-foreground">
           {chrome.siteName} is a public-interest project of the Political Integrity Project.
           We follow the money and the polls in{" "}
-          {isSingleStateSite ? `${stateCfg.name}'s` : ""} 2026 statewide races — who's
+          {isSingleStateSite ? `${stateCfg.name}'s` : ""} {stateElectionYear(stateCfg)} statewide races — who's
           giving, who's spending, and where each race stands.
         </p>
       </section>

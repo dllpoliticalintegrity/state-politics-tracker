@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useActiveState, useStateBase } from "@/states/StateContext";
 import { ALL_STATES_URL, SITE_STATE, isSingleStateSite } from "@/states/site";
 import { useSiteConfig } from "@/hooks/useSiteConfig";
-import { statePollingLabel } from "@/states/registry";
+import { liveElectionYears, stateElectionYear, statePollingLabel } from "@/states/registry";
 
 export function Footer() {
   const activeState = useActiveState();
@@ -29,8 +29,8 @@ export function Footer() {
             <p className="text-sm text-muted-foreground">
               {chrome.tagline ??
                 (SITE_STATE
-                ? `A public-interest dashboard following the money and polling in ${SITE_STATE.name}'s 2026 statewide races, from the Political Integrity Project.`
-                : "A public-interest dashboard following the money and polling in 2026 statewide races across the country, from the Political Integrity Project.")}
+                ? `A public-interest dashboard following the money and polling in ${SITE_STATE.name}'s ${stateElectionYear(SITE_STATE)} statewide races, from the Political Integrity Project.`
+                : `A public-interest dashboard following the money and polling in ${liveElectionYears()} state races across the country, from the Political Integrity Project.`)}
             </p>
             <p className="text-sm text-muted-foreground">
               <a

@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import { CalendarDays } from "lucide-react";
-import { timeUntilMidterms, midtermsStatus } from "@/lib/midterms";
+import { MIDTERMS, timeUntilMidterms, midtermsStatus } from "@/lib/midterms";
 
-export default function MidtermsCountdown() {
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** Counts down to the 2026 midterms, or to `date` (ISO) for a state that votes in another year. */
+export default function MidtermsCountdown({ date = MIDTERMS }: { date?: string }) {
+  const midterms = date === MIDTERMS;
+  const [year, month, day] = date.split("-").map(Number);
+  const monthName = MONTHS[month - 1];
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -10,15 +16,15 @@ export default function MidtermsCountdown() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const remaining = timeUntilMidterms(now);
-  const status = midtermsStatus(now);
+  const remaining = timeUntilMidterms(now, date);
+  const status = midtermsStatus(now, date);
 
   return (
     <div className="mx-auto flex w-fit max-w-full items-center gap-2 whitespace-nowrap border-y border-primary/25 px-1 py-3 text-xs sm:gap-3 sm:px-3 sm:text-sm">
       <p className="flex shrink-0 items-center gap-1 sm:gap-2 text-foreground">
         <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
-        <span className="hidden sm:inline">Countdown to the midterms</span>
-        <span className="sm:hidden">Midterms</span>
+        <span className="hidden sm:inline">{midterms ? "Countdown to the midterms" : "Countdown to Election Day"}</span>
+        <span className="sm:hidden">{midterms ? "Midterms" : "Election"}</span>
       </p>
       <div className="text-foreground" role="timer" aria-live="off">
         {status === "upcoming" ? (
@@ -33,10 +39,10 @@ export default function MidtermsCountdown() {
         ) : status === "today" ? (
           <strong className="text-primary">Today is Election Day</strong>
         ) : (
-          <strong>2026 midterms complete</strong>
+          <strong>{midterms ? "2026 midterms complete" : `${year} election complete`}</strong>
         )}
       </div>
-      <time dateTime="2026-11-03" className="text-[11px] sm:text-xs text-muted-foreground"><span className="hidden sm:inline">November 3, 2026</span><span className="sm:hidden">Nov 3</span></time>
+      <time dateTime={date} className="text-[11px] sm:text-xs text-muted-foreground"><span className="hidden sm:inline">{`${monthName} ${day}, ${year}`}</span><span className="sm:hidden">{`${monthName.slice(0, 3)} ${day}`}</span></time>
     </div>
   );
 }

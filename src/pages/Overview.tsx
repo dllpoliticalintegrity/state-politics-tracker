@@ -8,6 +8,7 @@ import { RaceProvider, useStateConfig } from "@/states/StateContext";
 import { SITE_STATE, isSingleStateSite } from "@/states/site";
 import { useSiteConfig } from "@/hooks/useSiteConfig";
 import { homeHeadline } from "@/states/nicknames";
+import { stateElectionDate, stateElectionYear } from "@/states/registry";
 import MidtermsCountdown from "@/components/MidtermsCountdown";
 import CongressLookup from "@/components/CongressLookup";
 import RepresentativeLookup from "@/components/RepresentativeLookup";
@@ -23,7 +24,7 @@ export default function Overview() {
   const chrome = useSiteConfig(isSingleStateSite ? SITE_STATE : null);
   // Same list as the menu: a dedicated site can hide races in the admin.
   const races = isSingleStateSite ? chrome.races : state.races ?? [];
-  const year = races[0]?.generalDate.slice(0, 4) ?? "2026";
+  const year = stateElectionYear(state);
   const representativeUrl = REPRESENTATIVE_LOOKUP_URLS[state.code];
   // Individuals only, PACs & committees only, or everyone — fetched per
   // type so each view is a true top 100 (the money page's Type filter).
@@ -61,7 +62,7 @@ export default function Overview() {
         <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight leading-tight">
           {homeHeadline(state.code, state.name)}
         </h1>
-        <MidtermsCountdown />
+        <MidtermsCountdown date={stateElectionDate(state)} />
         {state.source === "tracker" && (
           <CandidateSearch
             states={[state.code]}

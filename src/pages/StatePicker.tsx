@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
-import { STATES, liveStates, type StateConfig } from "@/states/registry";
+import { STATES, liveElectionYears, liveStates, type StateConfig } from "@/states/registry";
 import CandidateSearch from "@/components/CandidateSearch";
 import MidtermsCountdown from "@/components/MidtermsCountdown";
 import CongressLookup from "@/components/CongressLookup";
@@ -32,7 +32,7 @@ export default function StatePicker() {
       <section className="container pt-3 md:pt-4 pb-8 max-w-3xl text-center space-y-4">
         <PoweredBy />
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          2026 statewide races
+          {liveElectionYears()} state races
         </p>
         <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight leading-tight">
           Who's winning your state — and who's paying for it

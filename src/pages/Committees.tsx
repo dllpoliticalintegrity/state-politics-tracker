@@ -21,7 +21,7 @@ import { formatCurrency, formatCurrencyFull, partyColor } from "@/lib/finance";
 import { inactiveLabel } from "@/lib/candidateStatus";
 import { useStateConfig } from "@/states/StateContext";
 import { statePath } from "@/states/site";
-import type { StateConfig } from "@/states/registry";
+import { stateElectionYear, type StateConfig } from "@/states/registry";
 
 const PAGE = 50;
 
@@ -148,7 +148,7 @@ export default function Committees() {
     <div className="min-h-[80vh]">
       <section className="container pt-12 pb-6 space-y-3">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          {stateCfg.name} · 2026 cycle
+          {stateCfg.name} · {stateElectionYear(stateCfg)} cycle
         </p>
         <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">
           Committees &amp; PACs

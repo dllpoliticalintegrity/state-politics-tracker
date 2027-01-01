@@ -175,7 +175,7 @@ const LPT_STATES: Set<string> = new Set(
 // routes render the coming-soon page. Their pipelines keep running, so
 // un-hiding one is a one-line change.
 const HIDDEN: Set<string> = new Set([
-  "al", "ar", "co", "ct", "hi", "id", "il", "ks", "ky", "ma", "md", "me", "mn", "nv", "pa",
+  "al", "ar", "co", "ct", "hi", "id", "il", "ks", "ma", "md", "me", "mn", "nv", "pa",
 ]);
 
 // States tracked on a separate site, whose tiles link out. Empty since Oct
@@ -378,7 +378,8 @@ const LIVE_CONFIG_2: Record<string, Pick<StateConfig, "races" | "agency" | "cham
   },
   // Kentucky elects statewide officers in odd years — its 2026 statewide race
   // (US Senate) is federal and out of scope, so the dashboard tracks the 2027
-  // governor's race, where fundraising is already underway.
+  // races, where fundraising is already underway. Candidates are curated
+  // (scripts/data-fixes/2027-01-01-kentucky-roster.sql): LPT has no 2027 races.
   ky: {
     agency: {
       name: "Kentucky Registry of Election Finance",
@@ -390,7 +391,13 @@ const LIVE_CONFIG_2: Record<string, Pick<StateConfig, "races" | "agency" | "cham
         title: "Governor",
         generalDate: "2027-11-02",
         raceSlug: "kentucky-governor-2027",
+        pollingSourceUrl: fpoGovernor("Kentucky"),
       },
+      { office: "attorney-general", title: "Attorney General", generalDate: "2027-11-02", raceSlug: "kentucky-attorney-general-2027" },
+      { office: "secretary-of-state", title: "Secretary of State", generalDate: "2027-11-02", raceSlug: "kentucky-secretary-of-state-2027" },
+      { office: "auditor", title: "Auditor", generalDate: "2027-11-02", raceSlug: "kentucky-auditor-2027" },
+      { office: "treasurer", title: "Treasurer", generalDate: "2027-11-02", raceSlug: "kentucky-treasurer-2027" },
+      { office: "agriculture-commissioner", title: "Agriculture Commissioner", generalDate: "2027-11-02", raceSlug: "kentucky-agriculture-commissioner-2027" },
     ],
   },
   // Maine's governor is its only elected statewide executive (SoS/AG/Treasurer
@@ -869,6 +876,21 @@ export const STATES: StateConfig[] = ALL_STATES.map(([code, name]) => ({
 
 /** Every state the hub currently hides although it has a dashboard. */
 export const hiddenStates = () => STATES.filter((s) => HIDDEN.has(s.code) && !!LIVE_CONFIG[s.code]);
+
+/** The date of the election a state's pages cover, from its first race or chamber. */
+export function stateElectionDate(state: Pick<StateConfig, "races" | "chambers">): string {
+  return state.races?.[0]?.generalDate ?? state.chambers?.[0]?.generalDate ?? "2026-11-03";
+}
+
+/** "2026", or "2027" for a state that votes in odd years. */
+export function stateElectionYear(state: Pick<StateConfig, "races" | "chambers">): string {
+  return stateElectionDate(state).slice(0, 4);
+}
+
+/** The election years the live states cover, for hub prose: "2026 and 2027". */
+export function liveElectionYears(): string {
+  return [...new Set(liveStates().map(stateElectionYear))].sort().join(" and ");
+}
 
 const byCode = new Map(STATES.map((s) => [s.code, s]));
 

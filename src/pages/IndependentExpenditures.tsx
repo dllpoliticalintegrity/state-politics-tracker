@@ -8,10 +8,10 @@ import { formatCurrency, formatCurrencyFull, partyColor } from "@/lib/finance";
 import { isOffBallot } from "@/lib/candidateStatus";
 import { mergeIeCycles } from "@/lib/outsideSpending";
 
-const CYCLE_OPTIONS = [
+const cycleOptions = (year: string) => [
   { value: "all", label: "All cycles" },
-  { value: "primary-2026", label: "2026 primary" },
-  { value: "general-2026", label: "2026 general" },
+  { value: `primary-${year}`, label: `${year} primary` },
+  { value: `general-${year}`, label: `${year} general` },
 ];
 
 export default function IndependentExpenditures() {
@@ -80,7 +80,7 @@ export default function IndependentExpenditures() {
       <section className="container pb-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Cycle</span>
-          {CYCLE_OPTIONS.map((c) => (
+          {cycleOptions(race.generalDate.slice(0, 4)).map((c) => (
             <button
               key={c.value}
               onClick={() => setCycleFilter(c.value)}
