@@ -121,7 +121,7 @@ def sync(st, entry):
     """Run SLCF for the state; return the run's scrape errors."""
     if entry.get("playwright"):
         install_playwright()
-    start_year = load_cf.since_of(entry)[:4]
+    start_year = str(entry.get("start_year") or load_cf.since_of(entry)[:4])
     # A known run id, so this run's log can be read back (orc keeps one that
     # is already set; logs/prod/<run id>/log.jsonl).
     run_id = f"run_state_{st}_{time.strftime('%Y%m%d_%H%M%S')}"

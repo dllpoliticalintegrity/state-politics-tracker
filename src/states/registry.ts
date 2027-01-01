@@ -116,8 +116,9 @@ export interface StateConfig {
   /** Where the state's data is read from. Always set; "tracker" until a state is checked on LPT. */
   source: DataSource;
   /**
-   * Every tracked statewide race on the state's 2026 ballot — offices vary
-   * per state. Required (non-empty) once status is "live". Races without
+   * Every tracked statewide race on the state's ballot — offices vary per
+   * state. A live state has at least one race or one chamber (hasDashboard):
+   * Virginia and New Jersey elect only legislators in 2027. Races without
    * polling rank the field by money raised.
    */
   races?: RaceConfig[];
@@ -175,7 +176,7 @@ const LPT_STATES: Set<string> = new Set(
 // routes render the coming-soon page. Their pipelines keep running, so
 // un-hiding one is a one-line change.
 const HIDDEN: Set<string> = new Set([
-  "al", "ar", "co", "ct", "hi", "id", "il", "ks", "ky", "ma", "md", "me", "mn", "nv", "pa",
+  "al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nj", "nv", "pa", "va",
 ]);
 
 // States tracked on a separate site, whose tiles link out. Empty since Oct
@@ -378,7 +379,8 @@ const LIVE_CONFIG_2: Record<string, Pick<StateConfig, "races" | "agency" | "cham
   },
   // Kentucky elects statewide officers in odd years — its 2026 statewide race
   // (US Senate) is federal and out of scope, so the dashboard tracks the 2027
-  // governor's race, where fundraising is already underway.
+  // races, where fundraising is already underway. Candidates are curated
+  // (scripts/data-fixes/2027-01-01-kentucky-roster.sql): LPT has no 2027 races.
   ky: {
     agency: {
       name: "Kentucky Registry of Election Finance",
@@ -390,7 +392,13 @@ const LIVE_CONFIG_2: Record<string, Pick<StateConfig, "races" | "agency" | "cham
         title: "Governor",
         generalDate: "2027-11-02",
         raceSlug: "kentucky-governor-2027",
+        pollingSourceUrl: fpoGovernor("Kentucky"),
       },
+      { office: "attorney-general", title: "Attorney General", generalDate: "2027-11-02", raceSlug: "kentucky-attorney-general-2027" },
+      { office: "secretary-of-state", title: "Secretary of State", generalDate: "2027-11-02", raceSlug: "kentucky-secretary-of-state-2027" },
+      { office: "auditor", title: "Auditor", generalDate: "2027-11-02", raceSlug: "kentucky-auditor-2027" },
+      { office: "treasurer", title: "Treasurer", generalDate: "2027-11-02", raceSlug: "kentucky-treasurer-2027" },
+      { office: "agriculture-commissioner", title: "Agriculture Commissioner", generalDate: "2027-11-02", raceSlug: "kentucky-agriculture-commissioner-2027" },
     ],
   },
   // Maine's governor is its only elected statewide executive (SoS/AG/Treasurer
@@ -850,7 +858,64 @@ const LIVE_CONFIG_CA: Record<string, Pick<StateConfig, "races" | "agency" | "leg
     ],
   },
 };
-Object.assign(LIVE_CONFIG, LIVE_CONFIG_2, LIVE_CONFIG_3, LIVE_CONFIG_4, LIVE_CONFIG_TX, LIVE_CONFIG_CA);
+// 2027 (Jan 2027): the other states that vote in November 2027. All three
+// stay in HIDDEN, and dry_run_only in pipelines/states.json, until their
+// money has been checked against the state's own site.
+const LIVE_CONFIG_2027: Record<string, Pick<StateConfig, "races" | "agency" | "chambers">> = {
+  // Louisiana's open primary is 2027-10-09, all parties on one ballot; a
+  // candidate over 50% wins then, and generalDate is the runoff. Its filings
+  // name no office or district, so the legislature has no roster to build
+  // from and is left out.
+  la: {
+    agency: {
+      name: "Louisiana Board of Ethics",
+      url: "https://www.ethics.la.gov/",
+    },
+    races: [
+      {
+        office: "governor",
+        title: "Governor",
+        generalDate: "2027-11-20",
+        raceSlug: "louisiana-governor-2027",
+      },
+      { office: "lt-governor", title: "Lt. Governor", generalDate: "2027-11-20", raceSlug: "louisiana-lt-governor-2027" },
+      { office: "attorney-general", title: "Attorney General", generalDate: "2027-11-20", raceSlug: "louisiana-attorney-general-2027" },
+      { office: "secretary-of-state", title: "Secretary of State", generalDate: "2027-11-20", raceSlug: "louisiana-secretary-of-state-2027" },
+      { office: "treasurer", title: "Treasurer", generalDate: "2027-11-20", raceSlug: "louisiana-treasurer-2027" },
+      { office: "agriculture-commissioner", title: "Agriculture Commissioner", generalDate: "2027-11-20", raceSlug: "louisiana-agriculture-commissioner-2027" },
+      { office: "insurance-commissioner", title: "Insurance Commissioner", generalDate: "2027-11-20", raceSlug: "louisiana-insurance-commissioner-2027" },
+    ],
+  },
+  // Virginia and New Jersey elect only their legislatures in 2027 (governors
+  // in 2029). Rosters come from the states' own candidate committees
+  // (pipelines/load/roster_registry.py); maps are Census 2024 cartographic
+  // boundaries (clipped to the shore) simplified with mapshaper (12%).
+  va: {
+    agency: {
+      name: "Virginia Department of Elections",
+      url: "https://www.elections.virginia.gov/",
+    },
+    races: [],
+    chambers: [
+      { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02", map: "/maps/va-state-senate.json" },
+      { office: "state-house", title: "House of Delegates", districts: 100, generalDate: "2027-11-02", map: "/maps/va-state-house.json" },
+    ],
+  },
+  // Each New Jersey district elects one senator and two Assembly members, so
+  // an Assembly district's page holds the field for both seats.
+  nj: {
+    agency: {
+      name: "New Jersey Election Law Enforcement Commission",
+      url: "https://www.elec.nj.gov/",
+    },
+    races: [],
+    chambers: [
+      { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02", map: "/maps/nj-state-senate.json" },
+      { office: "state-house", title: "General Assembly", districts: 40, generalDate: "2027-11-02", map: "/maps/nj-state-house.json" },
+    ],
+  },
+};
+Object.assign(LIVE_CONFIG, LIVE_CONFIG_2, LIVE_CONFIG_3, LIVE_CONFIG_4, LIVE_CONFIG_TX, LIVE_CONFIG_CA, LIVE_CONFIG_2027);
 
 export const STATES: StateConfig[] = ALL_STATES.map(([code, name]) => ({
   code,
@@ -869,6 +934,31 @@ export const STATES: StateConfig[] = ALL_STATES.map(([code, name]) => ({
 
 /** Every state the hub currently hides although it has a dashboard. */
 export const hiddenStates = () => STATES.filter((s) => HIDDEN.has(s.code) && !!LIVE_CONFIG[s.code]);
+
+/** Whether a state has anything to show: a statewide race or a chamber. */
+export function hasDashboard(state: Pick<StateConfig, "races" | "chambers">): boolean {
+  return !!(state.races?.length || state.chambers?.length);
+}
+
+/** "statewide races", or "legislative races" for a state electing only its legislature. */
+export function stateRacesLabel(state: Pick<StateConfig, "races">): string {
+  return state.races?.length ? "statewide races" : "legislative races";
+}
+
+/** The date of the election a state's pages cover, from its first race or chamber. */
+export function stateElectionDate(state: Pick<StateConfig, "races" | "chambers">): string {
+  return state.races?.[0]?.generalDate ?? state.chambers?.[0]?.generalDate ?? "2026-11-03";
+}
+
+/** "2026", or "2027" for a state that votes in odd years. */
+export function stateElectionYear(state: Pick<StateConfig, "races" | "chambers">): string {
+  return stateElectionDate(state).slice(0, 4);
+}
+
+/** The election years the live states cover, for hub prose: "2026 and 2027". */
+export function liveElectionYears(): string {
+  return [...new Set(liveStates().map(stateElectionYear))].sort().join(" and ");
+}
 
 const byCode = new Map(STATES.map((s) => [s.code, s]));
 

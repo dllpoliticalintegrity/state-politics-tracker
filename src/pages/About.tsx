@@ -2,7 +2,7 @@ import { Card } from "@/components/ui/card";
 import { useStateConfig } from "@/states/StateContext";
 import { SITE_STATE, isSingleStateSite } from "@/states/site";
 import { useSiteConfig } from "@/hooks/useSiteConfig";
-import { pollingSourceLabel } from "@/states/registry";
+import { pollingSourceLabel, stateElectionYear, stateRacesLabel } from "@/states/registry";
 import { usePublishedSites } from "@/hooks/usePublishedSites";
 import { stateGuide } from "@/states/guides";
 import StateRulesGuide from "@/components/StateRulesGuide";
@@ -35,7 +35,7 @@ export default function About() {
         <p className="text-base text-muted-foreground">
           {chrome.siteName} is a public-interest project of the Political Integrity Project.
           We follow the money and the polls in{" "}
-          {isSingleStateSite ? `${stateCfg.name}'s` : ""} 2026 statewide races — who's
+          {isSingleStateSite ? `${stateCfg.name}'s` : ""} {stateElectionYear(stateCfg)} {stateRacesLabel(stateCfg)} — who's
           giving, who's spending, and where each race stands.
         </p>
       </section>
@@ -84,7 +84,7 @@ export default function About() {
               {para}
             </p>
           ))}
-          <p className="text-sm text-muted-foreground">
+          {polled && <p className="text-sm text-muted-foreground">
             <strong className="text-foreground">Polling</strong> comes from{" "}
             {polled ? (
               <a
@@ -103,18 +103,18 @@ export default function About() {
             primary-only polls are shown but kept out of the head-to-head average, and
             once the nominees are set, matchups {pollingLabel} marks hypothetical or
             that include a candidate who has left the race are left out too.
-          </p>
+          </p>}
         </Card>
 
         <Card className="p-5 space-y-3">
           <h2 className="font-display text-xl font-semibold">What's tracked here</h2>
           <p className="text-sm text-muted-foreground">
             For {stateCfg.name} we currently track:{" "}
-            {races.map((r) => r.title).join(", ") || "no races yet"}
+            {races.map((r) => r.title).join(", ") || (stateCfg.chambers?.length ? "" : "no races yet")}
             {stateCfg.chambers?.length
-              ? `, plus every ${stateCfg.chambers.map((c) => `${c.title} (${c.districts} districts)`).join(" and ")} seat — finance only, with the candidate list drawn from active candidate committees on file rather than curated by hand`
+              ? `${races.length ? ", plus every" : "every"} ${stateCfg.chambers.map((c) => `${c.title} (${c.districts} districts)`).join(" and ")} seat — finance only, with the candidate list drawn from active candidate committees on file rather than curated by hand`
               : ""}
-            . More statewide races are added as their candidate lists are curated. Campaign-finance rules —
+            .{races.length ? " More statewide races are added as their candidate lists are curated." : ""} Campaign-finance rules —
             contribution limits, who may give, and how outside spending is disclosed —
             differ meaningfully by state; consult{" "}
             {stateCfg.agency ? (

@@ -85,7 +85,9 @@ export default function RaceOverviewCard() {
                     i === 0 ? "bg-accent/60" : ""
                   }`}
                 >
-                  {(result ? outcomeLabel(result, r.c.slug) === "Won" : i === 0 && rows.length > 1) && (
+                  {(result
+                    ? outcomeLabel(result, r.c.slug) === "Won"
+                    : i === 0 && rows.length > 1 && (r.pct !== null || r.raised > 0)) && (
                     <span className="absolute left-2 top-2 rounded-sm bg-background px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                       {result ? "Won" : "Leads"}
                     </span>
@@ -99,23 +101,33 @@ export default function RaceOverviewCard() {
                   </div>
                   <div className="text-xs text-muted-foreground">{partyLabel(r.c.party)}</div>
                   <div className="mt-1.5 font-display text-xl font-bold tabular-nums">
-                    {share(r.c.slug) !== null ? `${share(r.c.slug)!.toFixed(1)}%` : anyPoll && !result ? (r.pct !== null ? `${r.pct.toFixed(1)}%` : "—") : formatCurrency(r.raised)}
+                    {share(r.c.slug) !== null
+                      ? `${share(r.c.slug)!.toFixed(1)}%`
+                      : anyPoll && !result
+                        ? (r.pct !== null ? `${r.pct.toFixed(1)}%` : "—")
+                        : r.raised > 0 ? formatCurrency(r.raised) : "—"}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">{share(r.c.slug) !== null ? "of the vote" : anyPoll && !result ? "polling average" : "raised"}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {share(r.c.slug) !== null
+                      ? "of the vote"
+                      : anyPoll && !result ? "polling average" : r.raised > 0 ? "raised" : "no money reported yet"}
+                  </div>
                 </div>
               ))}
             </div>
           )}
           {rows.length > 2 && (
             <p className="mt-2 text-center text-xs text-muted-foreground">
-              +{rows.length - 2} more on the ballot
+              +{rows.length - 2} more {rows.length === 3 ? "candidate" : "candidates"}
             </p>
           )}
         </div>
 
         <div className="mt-4 flex items-center justify-between border-t pt-3 text-sm">
           <span className="text-muted-foreground">
-            <span className="font-semibold text-foreground tabular-nums">{formatCurrency(raceRaised)}</span> raised
+            {raceRaised > 0 ? (
+              <><span className="font-semibold text-foreground tabular-nums">{formatCurrency(raceRaised)}</span> raised</>
+            ) : totals ? "No money reported yet" : "Loading…"}
           </span>
           <span className="inline-flex items-center gap-1 font-medium text-primary">
             View race <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />

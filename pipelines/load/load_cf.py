@@ -33,6 +33,7 @@ import argparse
 import csv
 import gzip
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -40,6 +41,7 @@ from pathlib import Path
 import ie
 import mapping
 import roster
+import roster_registry
 import rest
 
 PIPELINES = Path(__file__).resolve().parents[1]
@@ -114,10 +116,11 @@ def is_flag_set(v):
 
 def _report_key(r):
     s = (r or "").strip()
-    return (0, int(s), "") if s.isdigit() else (1, 0, s)
+    m = re.fullmatch(r"(?:[A-Z]+-)?(\d+)", s)          # Louisiana's are "LA-118402"
+    return (0, int(m.group(1)), "") if m else (1, 0, s)
 
 
-def rereport_latest(clean_dir, refs, st):
+def rereport_latest(clean_dir, refs, st, table="contributions"):
     """For states whose filing_id is the report a receipt came on
     (states.json "rereports"): {gift: latest report} for every gift (same
     committee, contributor, amount, date) listed on more than one report.
@@ -127,18 +130,30 @@ def rereport_latest(clean_dir, refs, st):
     contribution reports); only the latest report's copy is kept. Identical
     rows on one report are separate gifts and all stay."""
     reports = defaultdict(set)
-    for row in open_table(clean_dir, "contributions") or []:
+    for row in open_table(clean_dir, table) or []:
         fid = (row.get("state_filer_id") or "").strip()
         if not fid or ref_key(st, fid) not in refs:
             continue
-        reports[gift_key(row)].add((row.get("filing_id") or "").strip())
+        reports[gift_key(row, table)].add((row.get("filing_id") or "").strip())
     return {k: max(v, key=_report_key) for k, v in reports.items() if len(v) > 1 and all(v)}
 
 
-def gift_key(row):
+def is_skipped(transaction_type, skips):
+    """Whether a transaction type is on the state's skip_types list. An entry
+    ending in "*" matches any type that starts with it (Virginia's "Other
+    Receipt: <free text>")."""
+    v = (transaction_type or "").strip().lower()
+    return v in skips or any(s.endswith("*") and v.startswith(s[:-1]) for s in skips)
+
+
+GIFT_FIELDS = {"contributions": ("contributor_name",), "expenditures": ("payee_name", "purpose"),
+               "loans_debts": ("counterparty_name",)}
+
+
+def gift_key(row, table="contributions"):
     return ((row.get("state_filer_id") or "").strip(),
-            " ".join((row.get("contributor_name") or "").upper().split()),
-            mapping.money(row.get("amount")), mapping.iso_date(row.get("date")))
+            *(" ".join((row.get(f) or "").upper().split()) for f in GIFT_FIELDS[table]),
+            mapping.money(row.get(mapping.AMOUNT_FIELD[table])), mapping.iso_date(row.get("date")))
 
 
 def rows_for_state(st, entry, clean_dir, refs):
@@ -165,7 +180,10 @@ def rows_for_state(st, entry, clean_dir, refs):
                          f"use one of {mapping.LOAN_RECORD_TABLES}")
     seen = set()
     counts = defaultdict(int)
-    latest = rereport_latest(clean_dir, refs, st) if entry.get("rereports") else {}
+    # rereports: true = contributions only; or the list of tables it covers.
+    rereports = entry.get("rereports") or ()
+    rereports = ("contributions",) if rereports is True else tuple(rereports)
+    latest = {t: rereport_latest(clean_dir, refs, st, t) for t in rereports}
     for table in TABLES:
         reader = open_table(clean_dir, table)
         if reader is None:
@@ -178,7 +196,9 @@ def rows_for_state(st, entry, clean_dir, refs):
         for row in reader:
             fid = (row.get("state_filer_id") or "").strip()
             hit = refs.get(ref_key(st, fid)) if fid else None
-            t = table
+            t, want = table, None
+            if hit and latest.get(table):
+                want = latest[table].get(gift_key(row, table))
             if hit and table == "loans_debts":
                 target = mapping.loan_record_target(row, loan_records)
                 if target:
@@ -191,14 +211,12 @@ def rows_for_state(st, entry, clean_dir, refs):
             if is_flag_set(row.get("superseded")):
                 counts["superseded"] += 1
                 continue
-            if latest and table == "contributions":
-                want = latest.get(gift_key(row))
-                if want is not None and (row.get("filing_id") or "").strip() != want:
-                    counts["rereported"] += 1
-                    continue
+            if want is not None and (row.get("filing_id") or "").strip() != want:
+                counts["rereported"] += 1
+                continue
             if "FEC_NONFEDERAL_IE" in (row.get("transaction_type"), row.get("category")):
                 continue                     # FEC outside spending, not the committee's own
-            if (row.get("transaction_type") or "").strip().lower() in skip_types.get(t, ()):
+            if is_skipped(row.get("transaction_type"), skip_types.get(t, ())):
                 counts["skip_type"] += 1
                 continue
             date = mapping.iso_date(row.get("date"))
@@ -243,7 +261,7 @@ def live_stats(st, refs):
     """The live cf_* rows (source 'slcf') of the same candidates, per
     (slug, table) — what a dry run reconciles against."""
     stats = defaultdict(new_stat)
-    for cid, slug in sorted(set(refs.values())):
+    for cid, slug in sorted(r for r in set(refs.values()) if r[0]):   # None: not added yet
         for cf_table, dcol in DATE_COL.items():
             rows = rest.get_keyset(
                 f"{cf_table}?select=id,source_txn_id,amount,{dcol}"
@@ -310,6 +328,46 @@ def write_report(path, new, live, since):
               f"{r['new_rows']:>5} {r['stale_live_rows']:>5} "
               f"{r['stale_live_dollars']:>10,.0f} {r['amount_changed_rows']:>7}")
     return out
+
+
+def raising_filers(clean_dir, since):
+    """Ids of the filers that took in money since `since`."""
+    raised = defaultdict(float)
+    for row in open_table(clean_dir, "contributions") or []:
+        fid, date = (row.get("state_filer_id") or "").strip(), mapping.iso_date(row.get("date"))
+        if fid and date and date >= since:
+            raised[fid] += mapping.money(row.get("amount")) or 0
+    return {fid for fid, total in raised.items() if total > 0}
+
+
+def write_filers(path, clean_dir, since):
+    """Every filer in the scrape with money since `since`: id, name, raised and
+    spent as filed (repeats in amended reports included). Written by a dry run
+    beside its report, to look up the ids a hand-made roster needs
+    (Louisiana, Kentucky) and to see that a scrape holds what it should."""
+    filers = {}
+    for table, col in (("contributions", "raised"), ("expenditures", "spent")):
+        for row in open_table(clean_dir, table) or []:
+            fid, date = (row.get("state_filer_id") or "").strip(), mapping.iso_date(row.get("date"))
+            if not fid or not date or date < since:
+                continue
+            f = filers.setdefault(fid, {"state_filer_id": fid, "name": row.get("committee_name"),
+                                        "candidate_name": row.get("candidate_name"),
+                                        "office": row.get("office"), "raised": 0.0, "spent": 0.0,
+                                        "rows": 0, "last_date": ""})
+            f[col] += mapping.money(row.get("amount")) or 0
+            f["rows"] += 1
+            f["last_date"] = max(f["last_date"], date)
+    with open(path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["state_filer_id", "name", "candidate_name", "office",
+                                           "raised", "spent", "rows", "last_date"])
+        w.writeheader()
+        for f in sorted(filers.values(), key=lambda f: -f["raised"]):
+            w.writerow(dict(f, raised=round(f["raised"], 2), spent=round(f["spent"], 2)))
+            # Also in the job log: the report file needs a signed-in download.
+            print(f"   filer | {f['state_filer_id']} | {f['name']} | {f['raised']:.0f} | "
+                  f"{f['spent']:.0f} | {f['last_date']}")
+    print(f"   {len(filers)} filers with money since {since} -> {path}", flush=True)
 
 
 def prune(st, refs, new, live, since, min_share=PRUNE_MIN_SHARE):
@@ -381,7 +439,25 @@ def main(argv=None):
                           unconfirmed_offices=entry.get("lpt_unconfirmed") or (),
                           unique_ids=entry.get("filer_ids_unique", False))
 
+    # A roster read from the state's own filings (states.json "registry_roster"),
+    # for elections LPT doesn't cover (Virginia and New Jersey 2027).
+    proposed = []
+    if entry.get("registry_roster"):
+        proposed = roster_registry.sync_state(
+            st, entry, open_table(clean_dir, "candidates") or [],
+            dry_run=args.dry_run, report=args.report,
+            raising=raising_filers(clean_dir, since)
+            if entry["registry_roster"].get("needs_money") else None)
+
     refs = candidate_refs(st)
+    if args.dry_run:
+        # Reconcile the candidates the roster step would add, too: a state
+        # that has never loaded has no live rows to take refs from.
+        for row in proposed:
+            for ref in row["filer_refs"]:
+                refs.setdefault(ref.lower(), (None, row["slug"]))
+        if args.report:
+            write_filers(Path(args.report).with_name(f"filers-{st}.csv"), clean_dir, since)
     print(f"== loading {st} from {clean_dir} ({len(refs)} tracked committees, "
           f"since {since}{', dry run' if args.dry_run else ''}"
           f"{', prune' if do_prune and not args.dry_run else ''}) ==", flush=True)

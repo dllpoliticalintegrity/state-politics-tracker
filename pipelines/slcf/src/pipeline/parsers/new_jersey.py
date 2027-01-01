@@ -381,6 +381,26 @@ def load_entities() -> tuple[dict[str, dict], dict[tuple[str, str], dict]]:
     return by_eid, by_name_year
 
 
+def _same_filer(a: dict, b: dict) -> bool:
+    """One filer under two eids (primary and general) keeps its office and
+    location; two people who share a name do not."""
+    return all(clean(a[k]).upper() == clean(b[k]).upper() for k in ("office_cmte", "location"))
+
+
+def shared_names(by_eid: dict) -> set[tuple[str, str]]:
+    """(name, year) pairs used by more than one filer. ELEC scopes
+    contributions by name and year only, so a gift under such a name can't be
+    tied to either filer and must not be credited to one of them."""
+    first: dict[tuple[str, str], dict] = {}
+    shared = set()
+    for rec in by_eid.values():
+        key = (utils.clean_name(rec["name"]), rec["election_year"])
+        if key in first and not _same_filer(first[key], rec):
+            shared.add(key)
+        first.setdefault(key, rec)
+    return shared
+
+
 def load_entity_details() -> dict[str, dict]:
     """Load entity_details_*.csv keyed by eid. First record per eid wins.
 
@@ -435,6 +455,18 @@ def run():
             key = (utils.clean_name(row.get("entity_name", "")),
                    parse_year(row.get("election_year")))
             return entities_by_name_year.get(key, {})
+
+        shared = shared_names(entities)
+        if shared:
+            log.warning(f"  {len(shared):,} name+year pairs are used by more than one filer — "
+                        f"their contributions carry no state_filer_id")
+
+        def filer_id(row: dict, ent: dict) -> str:
+            """The entity id of a row matched by name and year, unless that
+            name belongs to more than one filer."""
+            key = (utils.clean_name(row.get("entity_name", "")),
+                   parse_year(row.get("election_year")))
+            return "" if key in shared else ent.get("eid", "")
 
         details = load_entity_details()
         if details:
@@ -517,6 +549,7 @@ def run():
                         "office":            res["office"],
                         "election_year":     ent.get("election_year")
                                              or parse_year(row.get("election_year")),
+                        "state_filer_id":    filer_id(row, ent),
                         # No filing_id: ELEC exposes no filing identifier on
                         # contributions. CONTRIB_S looks like one but is a
                         # CONTRIBUTOR surrogate key (the dashboard's `cid`),
@@ -574,6 +607,8 @@ def run():
                         "office":           res["office"],
                         "election_year":    ent.get("election_year")
                                             or parse_year(row.get("election_year")),
+                        # The row's own ENTITY_S where ELEC gives it.
+                        "state_filer_id":   clean(row.get("eid")) or filer_id(row, ent),
                         # Filer-supplied check number — frequently blank, but
                         # it's the only per-expenditure identifier ELEC gives.
                         "filing_id":        clean(row.get("check_num")),

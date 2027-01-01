@@ -105,19 +105,19 @@ export function raceFromSegments(
 /**
  * The race implied by the URL (statewide office, or chamber + district),
  * falling back to the state's first race on non-race pages such as /about.
- * Null on a chamber overview, where race-scoped links make no sense.
+ * Null for a state with chambers only, and on a chamber overview, where race-scoped links make no sense.
  */
 export function useActiveRace(): RaceConfig | null {
   const activeState = useActiveState();
   const { pathname } = useLocation();
-  if (!activeState?.races?.length) return null;
+  if (!activeState) return null;
   const segments = pathname.split("/");
   const officeIdx = SITE_STATE ? 1 : 2;
   const office = segments[officeIdx];
   if (getChamber(activeState, office)) {
     return raceFromSegments(activeState, office, segments[officeIdx + 1]);
   }
-  return raceFromSegments(activeState, office, undefined) ?? activeState.races[0];
+  return raceFromSegments(activeState, office, undefined) ?? activeState.races?.[0] ?? null;
 }
 
 /** URL path of the active race's pages, for chrome links; null when no race is active. */

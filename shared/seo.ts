@@ -20,10 +20,14 @@ import {
   districtRace,
   getChamber,
   getState,
+  hasDashboard,
   isValidDistrict,
   legacyRedirect,
   liveStates,
   pollingSourceLabel,
+  liveElectionYears,
+  stateElectionYear,
+  stateRacesLabel,
   statePollingLabel,
   type ChamberConfig,
   type RaceConfig,
@@ -41,12 +45,12 @@ export type RouteMeta = {
 
 export const STATIC_ROUTES: Record<string, RouteMeta> = {
   "/": {
-    title: "State Politics Tracker — Political Donations & Campaign Finance in 2026 State Races",
+    title: `State Politics Tracker — Political Donations & Campaign Finance in ${liveElectionYears()} State Races`,
     description:
-      "Who's donating to 2026 state candidates, governor on down: political contributions, top donors and outside spending from state disclosure agencies, plus polling averages.",
+      `Who's donating to ${liveElectionYears()} state candidates, governor on down: political contributions, top donors and outside spending from state disclosure agencies, plus polling averages.`,
     h1: "State Politics Tracker — Follow the Money in Your State",
     body: `
-      <p>State Politics Tracker is a public-interest dashboard for 2026 statewide races. We pull primary-source campaign-finance filings from each state's disclosure agency, surface outside spending, and aggregate public polling for every statewide race on the ballot — governor, attorney general, and the rest of the row offices — so you can see how money and momentum are moving, state by state.</p>
+      <p>State Politics Tracker is a public-interest dashboard for ${liveElectionYears()} statewide races. We pull primary-source campaign-finance filings from each state's disclosure agency, surface outside spending, and aggregate public polling for every statewide race on the ballot — governor, attorney general, and the rest of the row offices — so you can see how money and momentum are moving, state by state.</p>
       <ul>
         ${liveStates().map((st) => `<li><a href="/${st.code}">${st.name} political donations and campaign finance</a></li>`).join("\n        ")}
       </ul>
@@ -93,7 +97,7 @@ function agencyName(state: StateConfig): string {
 
 function liveState(code: string | null | undefined): StateConfig | null {
   const s = code ? getState(code) : undefined;
-  return s && s.status === "live" && s.races?.length ? s : null;
+  return s && s.status === "live" && hasDashboard(s) ? s : null;
 }
 
 /**
@@ -238,11 +242,11 @@ export function singleStateRoutes(code: string, hub = false): Record<string, Rou
   const routes: Record<string, RouteMeta> = {};
 
   routes["/"] = {
-    title: `${state.name} Political Donations & Campaign Finance 2026 | ${site}`,
-    description: `Who's donating to ${state.name} candidates in 2026: political contributions, top donors, PAC money and outside spending in the ${listOffices(state)} races, from the ${agency}, plus polling averages.`,
+    title: `${state.name} Political Donations & Campaign Finance ${stateElectionYear(state)} | ${site}`,
+    description: `Who's donating to ${state.name} candidates in ${stateElectionYear(state)}: political contributions, top donors, PAC money and outside spending in the ${listOffices(state)} races, from the ${agency}${statePollingLabel(state) ? ", plus polling averages" : ""}.`,
     h1: homeHeadline(state.code, state.name),
     body: `
-      <p>${escapeHtml(site)} is a public-interest dashboard for ${escapeHtml(state.name)}'s 2026 statewide races, from the Political Integrity Project. We pull primary-source campaign-finance filings from the ${escapeHtml(agency)}, surface outside spending, and aggregate public polling so you can see how money and momentum are moving in each race.</p>
+      <p>${escapeHtml(site)} is a public-interest dashboard for ${escapeHtml(state.name)}'s ${stateElectionYear(state)} ${stateRacesLabel(state)}, from the Political Integrity Project. We pull primary-source campaign-finance filings from the ${escapeHtml(agency)}${statePollingLabel(state) ? ", surface outside spending, and aggregate public polling so you can see how money and momentum are moving in each race" : " and show who funds each campaign, race by race"}.</p>
       <ul>
         ${(state.races ?? [])
           .map((r) => `<li><a href="${ctx.prefix}/${r.office}">${escapeHtml(raceLabel(state, r))}: polls, candidates and money</a></li>`)
@@ -259,7 +263,7 @@ export function singleStateRoutes(code: string, hub = false): Record<string, Rou
 
   routes["/committees"] = {
     title: `${state.name} PAC & Committee Donations | ${site}`,
-    description: `Every political committee, PAC, union, party and business that has given to a ${state.name} candidate in 2026, searchable by name, with each one's contributions broken down by campaign — from ${agency} filings.`,
+    description: `Every political committee, PAC, union, party and business that has given to a ${state.name} candidate in ${stateElectionYear(state)}, searchable by name, with each one's contributions broken down by campaign — from ${agency} filings.`,
     h1: `Committees & PACs giving in ${state.name}`,
     body: `<p>Organizational donors to tracked ${escapeHtml(state.name)} candidates — political action committees, party committees, unions and businesses — ranked by total given, with a per-candidate breakdown for each. Search by committee name or city.</p>`,
   };
@@ -323,7 +327,7 @@ function stateRouteMeta(path: string, code: string, hub: boolean): RouteMeta | n
 
   const m = CANDIDATE_DETAIL_RE.exec(path);
   if (m) {
-    const race = state.races!.find((r) => r.office === m[1]);
+    const race = state.races?.find((r) => r.office === m[1]);
     if (race) return candidateMeta(state, race, m[2], ctx.site);
   }
   return null;
@@ -551,7 +555,7 @@ export function llmsResponse(siteState: string | null): Response | null {
   const lines = [
     `# ${site}`,
     "",
-    `> Public-interest dashboard tracking money and polling in ${state.name}'s 2026 statewide races — ${listOffices(state)}. Campaign-finance filings sourced from the ${agency}${statePollingLabel(state) ? `, plus aggregated public polling from ${statePollingLabel(state)}` : ""}. A Political Integrity Project site.`,
+    `> Public-interest dashboard tracking money and polling in ${state.name}'s ${stateElectionYear(state)} ${stateRacesLabel(state)} — ${listOffices(state)}. Campaign-finance filings sourced from the ${agency}${statePollingLabel(state) ? `, plus aggregated public polling from ${statePollingLabel(state)}` : ""}. A Political Integrity Project site.`,
     "",
     "## Pages",
     "",

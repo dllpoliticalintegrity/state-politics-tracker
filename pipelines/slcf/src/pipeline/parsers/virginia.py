@@ -223,6 +223,42 @@ def derive_election_year(row: dict) -> str:
     return clean(row.get("ReportYear", ""))
 
 
+def note_amendment(periods: dict, row: dict, report_id: str, fid: str) -> None:
+    """File a report under (committee, period covered). An amended report is a
+    full new report with its own ReportId and repeats every transaction of the
+    one it replaces, so counting both would double the money."""
+    start, end = parse_date(row.get("StartDate", "")), parse_date(row.get("EndDate", ""))
+    if not (fid and start and end):
+        return      # period unknown: never guess that one report replaces another
+    try:
+        n = int(clean(row.get("AmendmentCount", "")) or 0)
+    except ValueError:
+        n = 0
+    amended = bool_flag(row.get("IsAmendment", "")) == "1"
+    try:
+        rid = int(report_id)        # ReportIds are issued in sequence
+    except ValueError:
+        rid = 0
+    periods.setdefault((fid, start, end), []).append((n, rid, report_id, amended))
+
+
+def mark_superseded(registry: dict, periods: dict) -> int:
+    """Flag every report that a later amendment of the same period replaced.
+    Two reports for one period with no amendment among them (a large-
+    contribution notice next to a regular report) are both kept."""
+    count = 0
+    for reports in periods.values():
+        amendments = [r for r in reports if r[3]]
+        if not amendments:
+            continue
+        keep = max(amendments)[2]
+        for _, _, report_id, _ in reports:
+            if report_id != keep:
+                registry[report_id]["superseded"] = "1"
+                count += 1
+    return count
+
+
 def period_sort_key(period_name: str) -> tuple[int, int]:
     m = PERIOD_RE.match(period_name)
     if not m:
@@ -293,6 +329,7 @@ def run():
         committees_seen: dict[str, dict] = {}   # CommitteeCode -> latest committee row
         candidates_seen: dict[str, dict] = {}   # CommitteeCode -> latest candidate row
         final_committees: set[str] = set()
+        latest_by_period: dict[tuple, list] = {}   # see note_amendment()
         test_report_ids: set[str] = set()       # ReportIds of QA/smoke-test filings — dropped everywhere
 
         for period_dir in periods:
@@ -342,8 +379,10 @@ def run():
                         "election_year":  election_year,
                         "amended":        is_amendment,
                         "state_filer_id": fid,
+                        "superseded":     "",
                     }
                     report_registry[report_id] = entry
+                    note_amendment(latest_by_period, row, report_id, fid)
 
                     if fid:
                         if is_final:
@@ -387,6 +426,8 @@ def run():
                             duration_s=round(time.perf_counter() - ft, 2),
                             bytes=report_path.stat().st_size)
 
+        n_superseded = mark_superseded(report_registry, latest_by_period)
+        log.info(f"  {n_superseded:,} reports replaced by a later amendment of the same period")
         log.registry_loaded("Report.csv (all periods)", len(report_registry),
                             relation="report_registry")
 
@@ -576,6 +617,8 @@ def _schedule_a_or_b(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_
                 "election_year":     reg["election_year"],
                 "amended":           reg["amended"],
                 "filing_id":         report_id,
+                "state_filer_id":    reg["state_filer_id"],
+                "superseded":        reg.get("superseded", ""),
                 "raw_file":          raw_file,
                 "row_num":           row_num,
             })
@@ -635,6 +678,8 @@ def _schedule_c(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) ->
                 "election_year":     reg["election_year"],
                 "amended":           reg["amended"],
                 "filing_id":         report_id,
+                "state_filer_id":    reg["state_filer_id"],
+                "superseded":        reg.get("superseded", ""),
                 "raw_file":          raw_file,
                 "row_num":           row_num,
             })
@@ -679,6 +724,8 @@ def _schedule_d(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) ->
                 "election_year":    reg["election_year"],
                 "amended":          reg["amended"],
                 "filing_id":        report_id,
+                "state_filer_id":    reg["state_filer_id"],
+                "superseded":        reg.get("superseded", ""),
                 "raw_file":         raw_file,
                 "row_num":          row_num,
             })
@@ -730,6 +777,8 @@ def _schedule_e(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) ->
                 "election_year":       reg["election_year"],
                 "amended":             reg["amended"],
                 "filing_id":           report_id,
+                "state_filer_id":    reg["state_filer_id"],
+                "superseded":        reg.get("superseded", ""),
                 "raw_file":            raw_file,
                 "row_num":             row_num,
             })
@@ -771,6 +820,8 @@ def _schedule_f(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) ->
                 "election_year":       reg["election_year"],
                 "amended":             reg["amended"],
                 "filing_id":           report_id,
+                "state_filer_id":    reg["state_filer_id"],
+                "superseded":        reg.get("superseded", ""),
                 "raw_file":            raw_file,
                 "row_num":             row_num,
             })
@@ -817,6 +868,8 @@ def _schedule_i(path: Path, lookup, period_dir: Path, cont_w, expn_w, loan_w) ->
                 "election_year":    reg["election_year"],
                 "amended":          reg["amended"],
                 "filing_id":        report_id,
+                "state_filer_id":    reg["state_filer_id"],
+                "superseded":        reg.get("superseded", ""),
                 "raw_file":         raw_file,
                 "row_num":          row_num,
             })

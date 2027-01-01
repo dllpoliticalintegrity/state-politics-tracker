@@ -10,7 +10,7 @@ import {
   siteNameFor,
   statePathFor,
 } from "../../shared/site";
-import { getState, type StateConfig } from "./registry";
+import { getState, hasDashboard, type StateConfig } from "./registry";
 
 function metaOverride(): string | null {
   if (typeof document === "undefined") return null;
@@ -24,7 +24,7 @@ function resolve(): StateConfig | null {
   });
   if (!code) return null;
   const cfg = getState(code);
-  if (!cfg || cfg.status !== "live" || !cfg.races?.length) {
+  if (!cfg || cfg.status !== "live" || !hasDashboard(cfg)) {
     // A dedicated site only makes sense for a live state; fall back to the
     // hub rather than render an empty shell.
     console.warn(`site-state "${code}" is not a live state — running as the hub`);

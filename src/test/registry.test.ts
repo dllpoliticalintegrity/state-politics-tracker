@@ -2,27 +2,31 @@ import { describe, it, expect } from "vitest";
 import {
   STATES,
   getState,
+  hasDashboard,
   hiddenStates,
   legacyRedirect,
+  liveElectionYears,
   liveStates,
   pollingSourceKey,
   pollingSourceLabel,
+  stateElectionYear,
   statePollingLabel,
+  stateRacesLabel,
 } from "@/states/registry";
 
 describe("state registry", () => {
-  it("covers the statemoney.us states plus Michigan, California and Iowa, reading only Oregon from LPT", () => {
-    expect(liveStates().map((s) => s.code).sort()).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "mi", "oh", "or", "tx", "wi"]);
+  it("covers the statemoney.us states plus Michigan, California, Iowa and Kentucky, reading only Oregon from LPT", () => {
+    expect(liveStates().map((s) => s.code).sort()).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "oh", "or", "tx", "wi"]);
     // Only the states the tracker has no rows for yet read LPT (plan doc).
     expect(liveStates().filter((s) => s.source === "lpt").map((s) => s.code)).toEqual(["or"]);
-    expect(liveStates().filter((s) => s.source === "tracker").map((s) => s.code)).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "mi", "oh", "tx", "wi"]);
+    expect(liveStates().filter((s) => s.source === "tracker").map((s) => s.code)).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "oh", "tx", "wi"]);
     for (const s of STATES) expect(["lpt", "tracker"]).toContain(s.source);
     // Hidden states keep their dashboards and pipelines; the hub just does not list them as live.
     const hidden = hiddenStates().map((s) => s.code).sort();
-    expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "ky", "ma", "md", "me", "mn", "nv", "pa"]);
+    expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nj", "nv", "pa", "va"]);
     for (const s of hiddenStates()) {
       expect(s.status).not.toBe("live");
-      expect(s.races?.length).toBeGreaterThan(0);
+      expect(hasDashboard(s)).toBe(true);
     }
     // Georgia's legislature comes with the LPT data.
     expect(getState("ga")!.chambers!.map((c) => [c.office, c.districts])).toEqual([["state-senate", 56], ["state-house", 180]]);
@@ -37,6 +41,17 @@ describe("state registry", () => {
   it("lists Texas's individual donors down to $500K and every other state's top 10 only", () => {
     expect(getState("tx")!.individualDonorFloor).toBe(500_000);
     expect(STATES.filter((s) => s.individualDonorFloor != null).map((s) => s.code)).toEqual(["tx"]);
+  });
+
+  it("covers the other states voting in 2027, Virginia and New Jersey by legislature only", () => {
+    for (const code of ["la", "va", "nj"]) expect(stateElectionYear(getState(code)!)).toBe("2027");
+    expect(getState("la")!.races).toHaveLength(7);
+    for (const code of ["va", "nj"]) {
+      expect(getState(code)!.races).toEqual([]);
+      expect(getState(code)!.chambers!.map((c) => c.office)).toEqual(["state-senate", "state-house"]);
+      expect(stateRacesLabel(getState(code)!)).toBe("legislative races");
+    }
+    expect(stateRacesLabel(getState("ky")!)).toBe("statewide races");
   });
 
   it("contains all 50 states with unique codes", () => {
@@ -125,23 +140,23 @@ describe("state registry", () => {
   });
 
   it("marks the live states live, hidden and other SLCF states ready, the rest planned", () => {
-    for (const code of ["fl", "mi", "ga", "az", "oh", "or", "wi", "ak", "ia", "tx", "ca"]) {
+    for (const code of ["fl", "mi", "ga", "az", "oh", "or", "wi", "ak", "ia", "tx", "ca", "ky"]) {
       expect(getState(code)?.status).toBe("live");
     }
     // Hidden states with an SLCF pipeline read as ready; Nevada has no SLCF pipeline.
-    for (const code of ["ky", "me", "pa", "ma", "mn", "co", "md", "hi", "al", "ar", "ct", "id", "il", "ks", "de", "in", "la", "ms"]) {
+    for (const code of ["me", "pa", "ma", "mn", "co", "md", "hi", "al", "ar", "ct", "id", "il", "ks", "de", "in", "la", "ms"]) {
       expect(getState(code)?.status).toBe("ready");
     }
     expect(getState("nv")?.status).toBe("planned");
-    // 24 SLCF states minus the 6 live SLCF states (OH, WI, TX and CA have other pipelines).
-    expect(STATES.filter((s) => s.status === "ready")).toHaveLength(18);
+    // 24 SLCF states minus the 7 live SLCF states (OH, WI, TX and CA have other pipelines).
+    expect(STATES.filter((s) => s.status === "ready")).toHaveLength(17);
   });
 
   it("live states carry the config the dashboard needs", () => {
     expect(liveStates().length).toBeGreaterThan(0);
     for (const s of liveStates()) {
       expect(s.agency?.name, `${s.code} agency`).toBeTruthy();
-      expect(s.races?.length, `${s.code} races`).toBeGreaterThan(0);
+      expect(hasDashboard(s), `${s.code} races or chambers`).toBe(true);
       const offices = new Set(s.races!.map((r) => r.office));
       expect(offices.size, `${s.code} unique offices`).toBe(s.races!.length);
       for (const r of s.races!) {
@@ -160,5 +175,13 @@ describe("state registry", () => {
     expect(getState("MI")?.name).toBe("Michigan");
     expect(getState("zz")).toBeUndefined();
     expect(getState(undefined)).toBeUndefined();
+  });
+
+  it("dates Kentucky's pages to 2027 and every other live state's to 2026", () => {
+    expect(getState("ky")!.races!.map((r) => r.office)).toEqual([
+      "governor", "attorney-general", "secretary-of-state", "auditor", "treasurer", "agriculture-commissioner",
+    ]);
+    for (const s of liveStates()) expect(stateElectionYear(s), s.code).toBe(s.code === "ky" ? "2027" : "2026");
+    expect(liveElectionYears()).toBe("2026 and 2027");
   });
 });

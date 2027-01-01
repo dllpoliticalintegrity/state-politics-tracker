@@ -22,4 +22,10 @@ describe("2026 midterms countdown", () => {
     expect(midtermsStatus(new Date(2026, 10, 4))).toBe("past");
     expect(midtermsStatus(new Date(2026, 9, 19))).toBe("upcoming");
   });
+
+  it("counts down to a state's own election when it votes in another year", () => {
+    expect(midtermsStatus(new Date(2027, 0, 1), "2027-11-02")).toBe("upcoming");
+    expect(timeUntilMidterms(new Date(2027, 10, 1), "2027-11-02")).toEqual({ days: 1, hours: 0, minutes: 0, seconds: 0 });
+    expect(midtermsStatus(new Date(2027, 10, 3), "2027-11-02")).toBe("past");
+  });
 });

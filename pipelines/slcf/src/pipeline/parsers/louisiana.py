@@ -254,6 +254,7 @@ def run():
                         "election_year":     _parse_year(row.get("ContributionDate", "")),
                         "amended":           "",
                         "filing_id":         _clean(row.get("ReportNumber", "")),
+                        "state_filer_id": fnum,
                         "raw_file":          raw_file.name,
                         "row_num":           n_contributions,
                     })
@@ -311,6 +312,7 @@ def run():
                         "election_year":  _parse_year(row.get("ExpenditureDate", "")),
                         "amended":        "",
                         "filing_id":      _clean(row.get("ReportNumber", "")),
+                        "state_filer_id": fnum,
                         "raw_file":       raw_file.name,
                         "row_num":        n_expenditures,
                     })
@@ -370,6 +372,7 @@ def run():
                         "election_year":     _parse_year(row.get("LoanDate", "")),
                         "amended":           "",
                         "filing_id":         _clean(row.get("ReportNumber", "")),
+                        "state_filer_id": fnum,
                         "raw_file":          raw_file.name,
                         "row_num":           n_loans,
                     })
