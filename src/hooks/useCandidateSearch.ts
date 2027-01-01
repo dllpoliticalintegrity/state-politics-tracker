@@ -10,6 +10,7 @@ import {
   type CandidateSearchResult,
   type CandidateSearchRow,
 } from "@/lib/candidateSearch";
+import { withWinnerStatus } from "@/states/results";
 
 export function useCandidateSearch(
   query: string,
@@ -36,7 +37,7 @@ export function useCandidateSearch(
       for (const word of debounced.split(" ")) q = q.ilike("name", `%${word}%`);
       const { data, error } = await q.order("name").limit(40);
       if (error) throw error;
-      return (data ?? []) as unknown as CandidateSearchRow[];
+      return ((data ?? []) as unknown as CandidateSearchRow[]).map(withWinnerStatus);
     },
   });
   return {

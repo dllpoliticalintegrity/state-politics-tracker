@@ -10,6 +10,8 @@ import { chamberDistricts, chamberScope, type ChamberConfig } from "@/states/reg
 import { useStateConfig } from "@/states/StateContext";
 import { statePath } from "@/states/site";
 import { onBallot } from "@/lib/candidateStatus";
+import ResultsSource from "@/components/ResultsSource";
+import { chamberSource, outcomeLabel, raceResult, resultRank } from "@/states/results";
 
 /**
  * A legislative chamber's overview: one row per district, listing the
@@ -25,6 +27,7 @@ export default function Chamber({ chamber }: { chamber: ChamberConfig }) {
   const candidates = onBallot(allCandidates);
   const { data: totalsMap } = useCandidateTotals();
   const base = `${statePath(stateCfg.code)}/${chamber.office}`;
+  const resultsSource = chamberSource(stateCfg.code, chamber.office);
   const year = chamber.generalDate.slice(0, 4);
 
   const raised = (c: TxCandidate) => totalsMap?.get(c.id)?.raised ?? 0;
@@ -100,6 +103,9 @@ export default function Chamber({ chamber }: { chamber: ChamberConfig }) {
             No candidate committees imported yet — the nightly sync fills this in.
           </div>
         )}
+        {candidateCount > 0 && resultsSource && (
+          <div className="pb-3 text-right"><ResultsSource {...resultsSource} /></div>
+        )}
         {candidateCount > 0 && (
           <div className="divide-y border-y">
             <div className="grid grid-cols-[3rem_minmax(0,1fr)_1rem] sm:grid-cols-[5rem_minmax(0,1fr)_7rem_1rem] gap-2 sm:gap-4 px-2 sm:px-4 py-2.5 bg-muted/50 text-xs font-semibold uppercase text-muted-foreground">
@@ -109,37 +115,52 @@ export default function Chamber({ chamber }: { chamber: ChamberConfig }) {
               <span aria-hidden="true" />
             </div>
             {rows.map(({ district, cands, total }) => {
-              const defaults = comparisonDefaults(cands, raised, () => null);
+              const result = raceResult(stateCfg.code, { office: chamber.office, district });
+              const defaults = comparisonDefaults(cands, raised, () => null, (c) => resultRank(result, c.slug));
               const pair = comparisonPair(cands, defaults, null, null);
               const selections = new URLSearchParams();
               if (pair[0]) selections.set("left", pair[0].slug);
               if (pair[1]) selections.set("right", pair[1].slug);
               const query = selections.toString();
+              // A winner without a candidate record still has to be named here:
+              // they take the first place, and the best-placed loser the second.
+              const unlisted = result?.unlisted[0];
+              const sides: { name: string; party: string | null; candidate?: TxCandidate }[] = [
+                ...(unlisted ? [unlisted] : []),
+                ...(unlisted ? pair.filter((c) => c && outcomeLabel(result, c.slug)) : pair)
+                  .flatMap((c) => (c ? [{ name: c.name, party: c.party, candidate: c }] : [])),
+              ].slice(0, 2);
+              const won = (side: (typeof sides)[number]) => !side.candidate || outcomeLabel(result, side.candidate.slug) === "Won";
+              const winners = result ? sides.filter(won).map((side) => side.name) : [];
+              const others = cands.length - sides.filter((side) => side.candidate).length;
               return (
                 <Link key={district}
                   to={`${base}/${district}${query ? `?${query}` : ""}`}
-                  aria-label={`District ${district} head to head${defaults.length ? `: ${pair.filter((c) => c !== undefined).map((c) => c.name).join(" versus ")}` : ""}`}
+                  aria-label={`District ${district} head to head${sides.length ? `: ${sides.map((side) => side.name).join(winners.length > 1 ? " and " : " versus ")}` : ""}${winners.length ? `. Won by ${winners.join(" and ")}` : ""}`}
                   className="group grid grid-cols-[3rem_minmax(0,1fr)_1rem] sm:grid-cols-[5rem_minmax(0,1fr)_7rem_1rem] gap-2 sm:gap-4 items-center px-2 sm:px-4 py-3 hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                   <h2 className="font-display text-base font-semibold text-primary">{district}</h2>
                   <div className="min-w-0">
-                  <div className="grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)] gap-1 sm:gap-3 items-center">
-                    {[0, 1].map((side) => {
-                      const candidate = pair[side];
+                  <div className="grid grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)] gap-1 sm:gap-3 items-center">
+                    {[0, 1].map((i) => {
+                      const side = sides[i];
                       return (
-                        <div key={side} className={`min-w-0 text-center ${side === 1 ? "col-start-3 row-start-1" : "col-start-1 row-start-1"}`}>
-                          {candidate ? <>
-                            <h3 className="break-words text-xs sm:text-sm font-semibold text-foreground">{candidate.name}</h3>
-                            <p className="flex flex-wrap justify-center gap-x-1.5 text-[11px] sm:text-xs text-muted-foreground mt-1">
-                              <span className={comparisonTextClass(candidate.party)}>{partyLabel(candidate.party)}</span>
-                              <span className="font-mono tabular-nums">{formatCurrency(raised(candidate))}</span>
+                        <div key={i} className={`min-w-0 text-center ${i === 1 ? "col-start-3 row-start-1" : "col-start-1 row-start-1"}`}>
+                          {side ? <>
+                            <h3 className="break-words text-xs sm:text-sm font-semibold text-foreground">{side.name}</h3>
+                            <p className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground mt-1">
+                              {result && won(side) && <span className="rounded-sm bg-primary px-1.5 font-semibold text-primary-foreground">Won</span>}
+                              <span className={comparisonTextClass(side.party)}>{partyLabel(side.party)}</span>
+                              {side.candidate
+                                ? <span className="font-mono tabular-nums">{formatCurrency(raised(side.candidate))}</span>
+                                : <span>No committee on file</span>}
                             </p>
-                          </> : <p className="text-xs text-muted-foreground">{defaults.length ? "No opponent listed" : "No committee on file"}</p>}
+                          </> : <p className="text-xs text-muted-foreground">{sides.length ? "No opponent listed" : "No committee on file"}</p>}
                         </div>
                       );
                     })}
-                    <span className="col-start-2 row-start-1 text-center text-xs font-semibold uppercase text-muted-foreground" aria-hidden="true">vs</span>
+                    <span className="col-start-2 row-start-1 text-center text-xs font-semibold uppercase text-muted-foreground" aria-hidden="true">{winners.length > 1 ? "&" : "vs"}</span>
                   </div>
-                  {cands.length > 2 && <p className="mt-1 text-center text-xs text-muted-foreground">+{cands.length - 2} other {cands.length === 3 ? "candidate" : "candidates"}</p>}
+                  {others > 0 && <p className="mt-1 text-center text-xs text-muted-foreground">+{others} other {others === 1 ? "candidate" : "candidates"}</p>}
                   </div>
                   <span className="hidden sm:block text-right font-mono text-sm tabular-nums">{formatCurrency(total)}</span>
                   <ArrowRight className="h-4 w-4 text-primary" aria-hidden="true" />

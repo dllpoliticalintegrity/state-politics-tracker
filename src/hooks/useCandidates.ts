@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MonthRow, SizeRow } from "@/lib/fundraisingCharts";
 import { supabase } from "@/integrations/supabase/client";
 import { useRaceConfig, useStateConfig } from "@/states/StateContext";
+import { withWinnerStatus } from "@/states/results";
 import type { RaceConfig, StateConfig } from "@/states/registry";
 import * as lptReads from "@/integrations/lpt/reads";
 import { raceScope } from "@/integrations/lpt/reads";
@@ -158,7 +159,7 @@ export function useChamberCandidates(office: string) {
   return useQuery({
     queryKey: ["cf_chamber_candidates", stateCfg.source, stateCfg.code, office],
     queryFn: async (): Promise<TxCandidate[]> => {
-      if (stateCfg.source === "lpt") return lptReads.fetchChamberCandidates(stateCfg.code, office);
+      if (stateCfg.source === "lpt") return (await lptReads.fetchChamberCandidates(stateCfg.code, office)).map(withWinnerStatus);
       const { data, error } = await (supabase as any)
         .from("cf_candidates")
         .select("id,slug,name,party,photo_url_thumb,state,office,district,status,featured")
@@ -166,7 +167,7 @@ export function useChamberCandidates(office: string) {
         .eq("office", office)
         .order("name");
       if (error) throw error;
-      return (data ?? []) as TxCandidate[];
+      return ((data ?? []) as TxCandidate[]).map(withWinnerStatus);
     },
   });
 }
@@ -177,7 +178,7 @@ export function useCandidates() {
   return useQuery({
     queryKey: ["cf_candidates", stateCfg.source, stateCfg.code, race.office, race.district ?? null],
     queryFn: async (): Promise<TxCandidate[]> => {
-      if (stateCfg.source === "lpt") return lptReads.fetchCandidates(raceScope(stateCfg, race));
+      if (stateCfg.source === "lpt") return (await lptReads.fetchCandidates(raceScope(stateCfg, race))).map(withWinnerStatus);
       const { data, error } = await scopeToRace(
         (supabase as any)
           .from("cf_candidates")
@@ -188,7 +189,7 @@ export function useCandidates() {
         race,
       ).order("name");
       if (error) throw error;
-      return (data ?? []) as TxCandidate[];
+      return ((data ?? []) as TxCandidate[]).map(withWinnerStatus);
     },
   });
 }
@@ -212,7 +213,7 @@ export function useCandidate(slug: string | undefined) {
         .eq("slug", slug)
         .maybeSingle();
       if (error) throw error;
-      return (data ?? null) as TxCandidate | null;
+      return data ? withWinnerStatus(data as TxCandidate) : null;
     },
   });
 }
@@ -1286,7 +1287,7 @@ export function useStateCandidates() {
     queryKey: ["cf_state_candidates", stateCfg.source, stateCfg.code],
     staleTime: 10 * 60 * 1000,
     queryFn: async (): Promise<TxCandidate[]> =>
-      stateCfg.source === "lpt"
+      (await (stateCfg.source === "lpt"
         ? lptReads.fetchStateCandidates(stateCfg.code)
         : fetchAll<TxCandidate>(() =>
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1295,6 +1296,6 @@ export function useStateCandidates() {
           .select("id,slug,name,party,photo_url_thumb,state,office,district,status,featured")
           .eq("state", stateCfg.code)
           .order("name"),
-      ),
+      ))).map(withWinnerStatus),
   });
 }
