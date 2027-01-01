@@ -50,6 +50,21 @@ class RegistryRosterTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in rows], ["Jo Roe Jr.", "Al Doe Jr."])
         self.assertEqual((stats["not_running"], stats["review"]), (1, []))
 
+    def test_needs_money_leaves_out_dormant_committees(self):
+        rows, stats = roster_registry.build("va", STATES["va"], [
+            cand("Jo Roe", "Member Senate of Virginia", "10", "CC-3"),
+            cand("Al Doe", "Member Senate of Virginia", "10", "CC-4")], raising={"CC-3"})
+        self.assertEqual([r["name"] for r in rows], ["Jo Roe"])
+        self.assertEqual(stats["no_money"], 1)
+
+    def test_raising_filers_counts_money_since_the_cutoff(self):
+        gifts = [{"state_filer_id": "a", "date": "2026-02-01", "amount": "5"},
+                 {"state_filer_id": "b", "date": "2025-12-31", "amount": "5"},
+                 {"state_filer_id": "c", "date": "2026-02-01", "amount": "5"},
+                 {"state_filer_id": "c", "date": "2026-02-02", "amount": "-5"}]
+        with mock.patch.object(load_cf, "open_table", return_value=gifts):
+            self.assertEqual(load_cf.raising_filers(None, "2026-01-01"), {"a"})
+
     def test_new_jersey_primary_and_general_ids_are_one_candidate(self):
         rows, _ = roster_registry.build("nj", STATES["nj"], [
             cand("ANTHONY M BUCCO", "STATE SENATE", "25", "1", party="REPUBLICAN"),

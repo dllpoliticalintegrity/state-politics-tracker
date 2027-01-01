@@ -330,6 +330,16 @@ def write_report(path, new, live, since):
     return out
 
 
+def raising_filers(clean_dir, since):
+    """Ids of the filers that took in money since `since`."""
+    raised = defaultdict(float)
+    for row in open_table(clean_dir, "contributions") or []:
+        fid, date = (row.get("state_filer_id") or "").strip(), mapping.iso_date(row.get("date"))
+        if fid and date and date >= since:
+            raised[fid] += mapping.money(row.get("amount")) or 0
+    return {fid for fid, total in raised.items() if total > 0}
+
+
 def write_filers(path, clean_dir, since):
     """Every filer in the scrape with money since `since`: id, name, raised and
     spent as filed (repeats in amended reports included). Written by a dry run
@@ -435,7 +445,9 @@ def main(argv=None):
     if entry.get("registry_roster"):
         proposed = roster_registry.sync_state(
             st, entry, open_table(clean_dir, "candidates") or [],
-            dry_run=args.dry_run, report=args.report)
+            dry_run=args.dry_run, report=args.report,
+            raising=raising_filers(clean_dir, since)
+            if entry["registry_roster"].get("needs_money") else None)
 
     refs = candidate_refs(st)
     if args.dry_run:

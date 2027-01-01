@@ -8,6 +8,8 @@ since moved on can keep one open for the old seat (John McGuire, now in
 Congress, still files for Virginia's Senate District 10). Every row is added
 as "active", so read the dry run's list before a state's first load, and list
 the people who are not running under "not_running" (their filer ids).
+"needs_money" leaves out a committee that has taken in nothing since the
+state's "since" date; its candidate is added the night it first does.
 
     "registry_roster": {"state-senate": "<regex>", "state-house": "<regex>"}
 
@@ -46,8 +48,9 @@ def person_name(row):
     return display_name(name)
 
 
-def build(st, entry, candidates):
-    """(rows for cf_candidates, stats)."""
+def build(st, entry, candidates, raising=None):
+    """(rows for cf_candidates, stats). `raising`: with "needs_money", the ids of
+    the filers that have taken in money."""
     cycle = str(entry.get("cycle", "2026"))
     conf = entry["registry_roster"]
     offices = {o: re.compile(conf[o], re.I) for o in PREFIX if o in conf}
@@ -68,6 +71,9 @@ def build(st, entry, candidates):
         fid, name = (row.get("state_filer_id") or "").strip(), person_name(row)
         if fid in conf.get("not_running", ()):
             stats["not_running"] += 1
+            continue
+        if raising is not None and fid not in raising:
+            stats["no_money"] += 1
             continue
         if not fid or not name:
             stats["no_name_or_id"] += 1
@@ -93,8 +99,8 @@ def build(st, entry, candidates):
     return list(out.values()), stats
 
 
-def sync_state(st, entry, candidates, dry_run=False, report=None, log=print):
-    rows, stats = build(st, entry, candidates)
+def sync_state(st, entry, candidates, dry_run=False, report=None, log=print, raising=None):
+    rows, stats = build(st, entry, candidates, raising)
     live = rest.get_all(f"cf_candidates?state=eq.{st}&select=id,slug,office,filer_refs&order=id")
     by_slug = {r["slug"]: r for r in live}
     by_ref = {(r["office"], ref): r for r in live for ref in r.get("filer_refs") or []}
@@ -119,7 +125,8 @@ def sync_state(st, entry, candidates, dry_run=False, report=None, log=print):
     log(f"   registry roster: {len(rows)} candidates, {len(inserts)} new, {len(updates)} updated"
         f"{' (dry run)' if dry_run else ''}; skipped {stats['other_year']} other years, "
         f"{stats['other_office']} other offices, {stats['no_district']} without a district, "
-        f"{stats['no_name_or_id']} without a name or id")
+        f"{stats['no_name_or_id']} without a name or id, {stats['no_money']} with no money raised, "
+        f"{stats['not_running']} listed as not running")
     for line in stats["review"]:
         log(f"   registry roster: same surname, check: {line}")
     if dry_run:

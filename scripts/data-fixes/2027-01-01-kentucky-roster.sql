@@ -11,11 +11,17 @@
 -- Northern Kentucky Tribune (Dec 30).
 --
 -- filer_refs: KREF publishes no filer ids, so its key is LAST,FIRST (the first
--- word of the first name) as the candidate registered. The new ones are built
--- from the name the press uses. One that KREF spells differently matches
--- nothing and the page reads as having no money yet; it can't pick up someone
--- else's money unless the two share a name. Check them against the filers
--- file of a dry run (finance-sync.yml, states = ky, dry_run on).
+-- word of the first name) as the candidate registered, and only a statewide
+-- race has no "|OFFICE" after it. Checked against a dry run on 2027-01-01:
+--   confirmed, with money since 2025: Coleman, Ball, Metcalf, Shell, Harmon;
+--     Holsclaw and Whitfield, who registered as JOHN (the amounts match press
+--     reports of their third-quarter filings: $260,000 and just over $100,000)
+--   nothing filed yet for a statewide race: Comer, Hagan, Nugent, Dapkus, Hay,
+--     Ferguson, Wilson, Moore, Petrey. Their keys are built from their names
+--     (Wilson's House account is under NICOLAS, so he has both spellings).
+-- A key that KREF spells differently matches nothing, so the page reads as
+-- having no money yet. Check these nine after the next quarterly reports.
+-- Harmon's only row so far is a -$864 entry of 2025-11-26 on his old account.
 --
 -- No title is set except for people holding the office they are running for.
 -- Safe to run twice: existing slugs are left alone.
@@ -46,10 +52,10 @@ values
   -- Attorney General
   ('ky', 'attorney-general', 'russell-coleman', 'Russell Coleman', 'Republican', '["ky:COLEMAN,RUSSELL"]', 2027, 'active', 'Attorney General of Kentucky', false),
   -- Secretary of State (open seat)
-  ('ky', 'secretary-of-state', 'nick-wilson-ky', 'Nick Wilson', 'Republican', '["ky:WILSON,NICK"]', 2027, 'active', null, false),
+  ('ky', 'secretary-of-state', 'nick-wilson-ky', 'Nick Wilson', 'Republican', '["ky:WILSON,NICOLAS", "ky:WILSON,NICK"]', 2027, 'active', null, false),
   ('ky', 'secretary-of-state', 'mike-harmon-ky', 'Mike Harmon', 'Republican', '["ky:HARMON,MIKE"]', 2027, 'active', null, false),
-  ('ky', 'secretary-of-state', 'jack-whitfield', 'Jack Whitfield', 'Republican', '["ky:WHITFIELD,JACK"]', 2027, 'active', null, false),
-  ('ky', 'secretary-of-state', 'brad-holsclaw', 'Brad Holsclaw', 'Republican', '["ky:HOLSCLAW,BRAD"]', 2027, 'active', null, false),
+  ('ky', 'secretary-of-state', 'jack-whitfield', 'Jack Whitfield', 'Republican', '["ky:WHITFIELD,JOHN"]', 2027, 'active', null, false),
+  ('ky', 'secretary-of-state', 'brad-holsclaw', 'Brad Holsclaw', 'Republican', '["ky:HOLSCLAW,JOHN"]', 2027, 'active', null, false),
   ('ky', 'secretary-of-state', 'adam-moore-ky', 'Adam Moore', 'Democrat', '["ky:MOORE,ADAM"]', 2027, 'active', null, false),
   -- Auditor
   ('ky', 'auditor', 'allison-ball', 'Allison Ball', 'Republican', '["ky:BALL,ALLISON"]', 2027, 'active', 'Auditor of Kentucky', false),
