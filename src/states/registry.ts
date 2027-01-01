@@ -99,6 +99,8 @@ export interface ChamberConfig {
    * sitemaps and district lists use these; the map greys the rest.
    */
   seatsUp?: number[];
+  /** Members each district elects, when more than one (New Jersey's Assembly: 2). */
+  seatsPerDistrict?: number;
 }
 
 /**
@@ -176,7 +178,7 @@ const LPT_STATES: Set<string> = new Set(
 // routes render the coming-soon page. Their pipelines keep running, so
 // un-hiding one is a one-line change.
 const HIDDEN: Set<string> = new Set([
-  "al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nj", "nv", "pa", "va",
+  "al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nv", "pa", "va",
 ]);
 
 // States tracked on a separate site, whose tiles link out. Empty since Oct
@@ -911,7 +913,7 @@ const LIVE_CONFIG_2027: Record<string, Pick<StateConfig, "races" | "agency" | "c
     races: [],
     chambers: [
       { office: "state-senate", title: "State Senate", districts: 40, generalDate: "2027-11-02", map: "/maps/nj-state-senate.json" },
-      { office: "state-house", title: "General Assembly", districts: 40, generalDate: "2027-11-02", map: "/maps/nj-state-house.json" },
+      { office: "state-house", title: "General Assembly", districts: 40, seatsPerDistrict: 2, generalDate: "2027-11-02", map: "/maps/nj-state-house.json" },
     ],
   },
 };
