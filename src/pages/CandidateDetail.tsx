@@ -35,7 +35,7 @@ import {
 export default function CandidateDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { data: candidate, isLoading: candLoading, error: candError } = useCandidate(slug);
-  const { data: summaries } = useContributionsSummary(candidate?.id);
+  const { data: summaries, isLoading: summariesLoading } = useContributionsSummary(candidate?.id);
   const stateCfg = useStateConfig();
   // Top 10, plus everyone at or above the state's floor (individualDonorFloor).
   const donorFloor = stateCfg.individualDonorFloor;
@@ -270,7 +270,10 @@ export default function CandidateDetail() {
                 const pct = readCandidatePct(polling?.average, candidate.name, candidate.id);
                 return <Stat label="Poll average" value={pct !== null ? `${pct}%` : "—"} />;
               })()}
-              <Stat label="Raised" value={formatCurrency(totals.totalRaised)} />
+              <Stat
+                label="Raised"
+                value={summariesLoading ? "…" : totals.totalRaised > 0 ? formatCurrency(totals.totalRaised) : "No data yet"}
+              />
             </div>
           </div>
           {totals.asOf && (

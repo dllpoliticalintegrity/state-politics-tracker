@@ -230,10 +230,15 @@ export function CandidateSummary({
   const loading = totals === undefined;
   const sources = funding ? fundingSlices(funding, new Set([candidateId]), categories) : null;
   const cash = totals ? totals.cash ?? Math.max(0, totals.raised - totals.spent) : 0;
+  // No money on record is a gap in the data, not a filed zero. Zero spent or
+  // zero left is only a figure once there is something to measure it against.
+  const raised = totals?.raised ?? 0;
+  const spent = totals?.spent ?? 0;
+  const show = (n: number, known: boolean) => (loading ? "…" : known ? usd(n) : "No data yet");
   const rows: [string, string][] = [
-    ["Raised", loading ? "…" : usd(totals.raised)],
-    ["Spent", loading ? "…" : usd(totals.spent)],
-    ["Cash left", loading ? "…" : usd(cash)],
+    ["Raised", show(raised, raised > 0)],
+    ["Spent", show(spent, raised > 0 || spent > 0)],
+    ["Cash left", show(cash, raised > 0 || cash > 0)],
   ];
   return (
     <div className="grid h-full grid-cols-1 grid-rows-[auto_1fr] gap-3 [&>*]:min-w-0">
