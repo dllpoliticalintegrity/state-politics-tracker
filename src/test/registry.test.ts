@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   STATES,
   getState,
+  hasDashboard,
   hiddenStates,
   legacyRedirect,
   liveElectionYears,
@@ -10,6 +11,7 @@ import {
   pollingSourceLabel,
   stateElectionYear,
   statePollingLabel,
+  stateRacesLabel,
 } from "@/states/registry";
 
 describe("state registry", () => {
@@ -21,10 +23,10 @@ describe("state registry", () => {
     for (const s of STATES) expect(["lpt", "tracker"]).toContain(s.source);
     // Hidden states keep their dashboards and pipelines; the hub just does not list them as live.
     const hidden = hiddenStates().map((s) => s.code).sort();
-    expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "ma", "md", "me", "mn", "nv", "pa"]);
+    expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nj", "nv", "pa", "va"]);
     for (const s of hiddenStates()) {
       expect(s.status).not.toBe("live");
-      expect(s.races?.length).toBeGreaterThan(0);
+      expect(hasDashboard(s)).toBe(true);
     }
     // Georgia's legislature comes with the LPT data.
     expect(getState("ga")!.chambers!.map((c) => [c.office, c.districts])).toEqual([["state-senate", 56], ["state-house", 180]]);
@@ -39,6 +41,17 @@ describe("state registry", () => {
   it("lists Texas's individual donors down to $500K and every other state's top 10 only", () => {
     expect(getState("tx")!.individualDonorFloor).toBe(500_000);
     expect(STATES.filter((s) => s.individualDonorFloor != null).map((s) => s.code)).toEqual(["tx"]);
+  });
+
+  it("covers the other states voting in 2027, Virginia and New Jersey by legislature only", () => {
+    for (const code of ["la", "va", "nj"]) expect(stateElectionYear(getState(code)!)).toBe("2027");
+    expect(getState("la")!.races).toHaveLength(7);
+    for (const code of ["va", "nj"]) {
+      expect(getState(code)!.races).toEqual([]);
+      expect(getState(code)!.chambers!.map((c) => c.office)).toEqual(["state-senate", "state-house"]);
+      expect(stateRacesLabel(getState(code)!)).toBe("legislative races");
+    }
+    expect(stateRacesLabel(getState("ky")!)).toBe("statewide races");
   });
 
   it("contains all 50 states with unique codes", () => {
@@ -143,7 +156,7 @@ describe("state registry", () => {
     expect(liveStates().length).toBeGreaterThan(0);
     for (const s of liveStates()) {
       expect(s.agency?.name, `${s.code} agency`).toBeTruthy();
-      expect(s.races?.length, `${s.code} races`).toBeGreaterThan(0);
+      expect(hasDashboard(s), `${s.code} races or chambers`).toBe(true);
       const offices = new Set(s.races!.map((r) => r.office));
       expect(offices.size, `${s.code} unique offices`).toBe(s.races!.length);
       for (const r of s.races!) {

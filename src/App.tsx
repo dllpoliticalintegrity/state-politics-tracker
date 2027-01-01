@@ -16,6 +16,7 @@ import {
   type ChamberConfig,
   type RaceConfig,
   type StateConfig,
+  hasDashboard,
 } from "@/states/registry";
 import { SITE_NAME, SITE_STATE } from "@/states/site";
 import { routeMeta } from "../shared/seo";
@@ -51,7 +52,7 @@ function StateArea({ cfg: pinned }: { cfg?: StateConfig }) {
 
   if (!cfg) return <NotFound />;
   if (cfg.status === "external") return <ExternalRedirect url={cfg.externalUrl!} name={cfg.name} />;
-  if (cfg.status !== "live" || !cfg.races?.length) return <ComingSoon state={cfg} />;
+  if (cfg.status !== "live" || !hasDashboard(cfg)) return <ComingSoon state={cfg} />;
 
   return (
     <StateProvider config={cfg}>
@@ -73,7 +74,7 @@ function StateArea({ cfg: pinned }: { cfg?: StateConfig }) {
 // district under /:state/:office/:district.
 function RaceArea({ cfg }: { cfg: StateConfig }) {
   const { office } = useParams();
-  const race = cfg.races!.find((r) => r.office === office);
+  const race = cfg.races?.find((r) => r.office === office);
   const chamber = getChamber(cfg, office);
 
   if (chamber) {

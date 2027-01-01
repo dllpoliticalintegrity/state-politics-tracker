@@ -1,14 +1,16 @@
 // A state's landing page: the home headline, candidate search, and one card
 // per statewide race (the races the site's menu shows), each clicking into
 // that race's dashboard.
+import { Link } from "react-router-dom";
+import { Card } from "@/components/ui/card";
 import RaceOverviewCard from "@/components/RaceOverviewCard";
 import CandidateSearch from "@/components/CandidateSearch";
 import PoweredBy from "@/components/PoweredBy";
 import { RaceProvider, useStateConfig } from "@/states/StateContext";
-import { SITE_STATE, isSingleStateSite } from "@/states/site";
+import { SITE_STATE, isSingleStateSite, statePath } from "@/states/site";
 import { useSiteConfig } from "@/hooks/useSiteConfig";
 import { homeHeadline } from "@/states/nicknames";
-import { stateElectionDate, stateElectionYear } from "@/states/registry";
+import { chamberScope, stateElectionDate, stateElectionYear } from "@/states/registry";
 import MidtermsCountdown from "@/components/MidtermsCountdown";
 import CongressLookup from "@/components/CongressLookup";
 import RepresentativeLookup from "@/components/RepresentativeLookup";
@@ -77,7 +79,7 @@ export default function Overview() {
         <CongressLookup />
       </section>
 
-      <section className="container pb-16">
+      {races.length > 0 && <section className="container pb-16">
         <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
           Statewide races
         </h2>
@@ -88,7 +90,29 @@ export default function Overview() {
             </RaceProvider>
           ))}
         </div>
-      </section>
+      </section>}
+
+      {/* A state electing only its legislature has no race cards to lead
+          into; its chambers are otherwise reached from the menu. */}
+      {races.length === 0 && (state.chambers?.length ?? 0) > 0 && (
+        <section className="container pb-16">
+          <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Legislature
+          </h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {state.chambers!.map((c) => (
+              <Link key={c.office} to={`${statePath(state.code)}/${c.office}`} className="group block focus:outline-none">
+                <Card className="h-full p-5 transition-colors group-hover:border-primary group-focus-visible:ring-2 group-focus-visible:ring-ring">
+                  <h3 className="font-display text-xl font-semibold">{c.title}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Candidates and money in {chamberScope(c)}
+                  </p>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {(topDonors.data?.length ?? 0) > 0 && (
         <section className="container pb-16">
