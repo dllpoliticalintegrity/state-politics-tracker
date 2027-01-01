@@ -48,7 +48,7 @@ export function comparisonDefaults<T extends ComparisonCandidate>(
   candidates: T[],
   raised: (candidate: T) => number,
   polling: (candidate: T) => number | null,
-  /** Share of the certified vote, once the race is decided: it then outranks everything else. */
+  /** resultRank, once the race is decided: it then outranks everything else. */
   votes: (candidate: T) => number | null = () => null,
 ): T[] {
   const confirmed = (candidate: T) => candidate.status === "nominee" || candidate.status === "won_primary";

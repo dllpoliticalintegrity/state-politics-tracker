@@ -5,8 +5,8 @@ import RaceResultBanner from "@/components/RaceResultBanner";
 import type { TxCandidate } from "@/hooks/useCandidates";
 import { comparisonDefaults } from "@/lib/headToHead";
 import { RaceProvider, StateProvider } from "@/states/StateContext";
-import { getState, liveStates } from "@/states/registry";
-import { outcomeLabel, raceResult, resultKeys } from "@/states/results";
+import { chamberDistricts, districtRace, getState, liveStates, type RaceConfig } from "@/states/registry";
+import { outcomeLabel, raceResult, resultKeys, resultRank, withWinnerStatus } from "@/states/results";
 
 const governor = { office: "governor" };
 
@@ -17,21 +17,52 @@ describe("election results", () => {
     for (const s of decided) expect(raceResult(s.code, governor), s.code).not.toBeNull();
   });
 
-  it("names a winner with the largest share, a total within 100% and an https source", () => {
+  it("has a result for every statewide office and every seat up on November 3, 2026", () => {
+    const missing: string[] = [];
+    for (const s of liveStates()) {
+      for (const r of s.races!) {
+        if (r.generalDate === "2026-11-03" && !raceResult(s.code, r)) missing.push(`${s.code}/${r.office}`);
+      }
+      for (const ch of s.chambers ?? []) {
+        if (ch.generalDate !== "2026-11-03") continue;
+        for (const district of chamberDistricts(ch)) {
+          const r = raceResult(s.code, { office: ch.office, district });
+          const seats = s.code === "az" && ch.office === "state-house" ? 2 : 1;
+          if ((r?.winners.length ?? 0) + (r?.unlisted.length ?? 0) !== seats) missing.push(`${s.code}/${ch.office}/${district}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("gives winners the largest shares, a total within 100% and an https source", () => {
     for (const key of resultKeys()) {
-      const [state, office] = key.split("/");
-      const r = raceResult(state, { office })!;
+      const [state, office, district] = key.split("/");
+      const r = raceResult(state, { office, district })!;
       const shares = Object.values(r.shares);
-      expect(r.shares[r.winner], key).toBe(Math.max(...shares));
-      expect(shares.reduce((a, b) => a + b, 0), key).toBeLessThanOrEqual(100.2); // rounding
+      const all = [...r.winners, ...r.losers];
+      expect(new Set(all).size, key).toBe(all.length);
+      if (shares.length) {
+        expect(Object.keys(r.shares).sort(), key).toEqual([...all].sort());
+        const top = shares.sort((a, b) => b - a).slice(0, r.winners.length);
+        expect(r.winners.map((w) => r.shares[w]).sort((a, b) => b - a), key).toEqual(top);
+        expect(shares.reduce((a, b) => a + b, 0), key).toBeLessThanOrEqual(100.2); // rounding
+      }
       expect(r.sourceUrl, key).toMatch(/^https:\/\//);
     }
   });
 
   it("shows nothing for a race without a certified result", () => {
-    expect(raceResult("mi", { office: "attorney-general" })).toBeNull();
+    expect(raceResult("mi", { office: "state-board" })).toBeNull();
     expect(raceResult("mi", { office: "governor", district: "1" })).toBeNull();
+    expect(raceResult("fl", { office: "state-senate", district: "1" })).toBeNull(); // not up in 2026
     expect(outcomeLabel(null, "jocelyn-benson")).toBeNull();
+  });
+
+  it("keeps a winner on the ballot when the candidate list missed them", () => {
+    const row = { slug: "trenton-ashby-tx-sd3", status: "not_on_ballot", state: "tx", office: "state-senate", district: "3" };
+    expect(withWinnerStatus(row).status).toBe("nominee");
+    expect(withWinnerStatus({ ...row, slug: "someone-else" }).status).toBe("not_on_ballot");
   });
 
   it("labels only the candidates on the decided ballot", () => {
@@ -42,11 +73,11 @@ describe("election results", () => {
   });
 
   it("pairs the winner with the runner-up, whoever led the polls", () => {
-    const shares = raceResult("ak", governor)!.shares;
+    const result = raceResult("ak", governor);
     const c = (slug: string, party: string) => ({ id: slug, slug, name: slug, party, status: "won_primary" });
     const pair = comparisonDefaults(
       [c("treg-taylor", "Republican"), c("dave-bronson", "Republican"), c("bernadette-wilson", "Republican"), c("jonathan-kreiss-tomkins", "Democrat")],
-      () => 0, (x) => (x.slug === "treg-taylor" ? 60 : 1), (x) => shares[x.slug] ?? null,
+      () => 0, (x) => (x.slug === "treg-taylor" ? 60 : 1), (x) => resultRank(result, x.slug),
     );
     expect(pair.map((x) => x.slug)).toEqual(["jonathan-kreiss-tomkins", "bernadette-wilson"]);
   });
@@ -66,5 +97,33 @@ describe("election results", () => {
     );
     expect(screen.getByLabelText("Election result")).toHaveTextContent("Gina Hinojosa wonDemocrat, with 52.8% of the vote to Greg Abbott’s 45.6%");
     expect(screen.getByRole("link", { name: /Texas Secretary of State/ })).toHaveAttribute("href", result.sourceUrl);
+  });
+
+  const banner = (state: string, race: RaceConfig, candidates: TxCandidate[]) => render(
+    <MemoryRouter>
+      <StateProvider config={getState(state)!}>
+        <RaceProvider race={race}>
+          <RaceResultBanner result={raceResult(state, race)!} candidates={candidates} />
+        </RaceProvider>
+      </StateProvider>
+    </MemoryRouter>,
+  );
+  const chamber = (state: string, office: string) => getState(state)!.chambers!.find((c) => c.office === office)!;
+  const row = (slug: string, name: string, party: string) => ({ slug, name, party }) as TxCandidate;
+
+  it("names both winners of a two-seat race", () => {
+    banner("az", getState("az")!.races!.find((r) => r.office === "corporation-commissioner")!,
+      [row("clara-pratte-az", "Clara Pratte", "Democrat"), row("jonathon-hill-az", "Jonathon Hill", "Democrat")]);
+    expect(screen.getByLabelText("Election result")).toHaveTextContent("Clara Pratte and Jonathon Hill wonClara Pratte: Democrat, 27.2%");
+  });
+
+  it("names a legislative winner without shares, and one we hold no record for", () => {
+    const { unmount } = banner("ak", districtRace(getState("ak")!, chamber("ak", "state-house"), "1"),
+      [row("jeremy-bynum-ak-hd1", "Jeremy Bynum", "Republican"), row("grant-echohawk-ak-hd1", "Grant EchoHawk", "Independent")]);
+    expect(screen.getByLabelText("Election result")).toHaveTextContent("Jeremy Bynum wonRepublican, over Grant EchoHawk");
+    unmount();
+    banner("tx", districtRace(getState("tx")!, chamber("tx", "state-house"), "47"), []);
+    expect(screen.getByLabelText("Election result")).toHaveTextContent("Pooja Sethi wonDemocrat");
+    expect(screen.queryByRole("link", { name: "Pooja Sethi" })).toBeNull();
   });
 });

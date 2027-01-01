@@ -10,7 +10,7 @@ import { readCandidatePct, useRacePolling } from "@/hooks/usePolling";
 import { formatCurrency, partyColor, partyLabel } from "@/lib/finance";
 import { onBallot } from "@/lib/candidateStatus";
 import { racePath, useRaceConfig, useStateConfig } from "@/states/StateContext";
-import { raceResult } from "@/states/results";
+import { outcomeLabel, raceResult, resultRank } from "@/states/results";
 import { overviewOrder } from "@/lib/headToHead";
 
 function initialsOf(name: string): string {
@@ -52,9 +52,9 @@ export default function RaceOverviewCard() {
   });
   const anyPoll = unordered.some((r) => r.pct !== null);
   const share = (slug: string) => result?.shares[slug] ?? null;
-  // A decided race is ordered by votes; until then, by polling or money.
+  // A decided race is ordered by its result; until then, by polling or money.
   const rows = result
-    ? unordered.filter((r) => share(r.c.slug) !== null).sort((a, b) => (share(b.c.slug) ?? -1) - (share(a.c.slug) ?? -1) || b.raised - a.raised)
+    ? unordered.filter((r) => resultRank(result, r.c.slug) !== null).sort((a, b) => resultRank(result, b.c.slug)! - resultRank(result, a.c.slug)! || b.raised - a.raised)
     : overviewOrder(unordered, anyPoll);
   const raceRaised = (candidates ?? []).reduce((s, c) => s + (totals?.get(c.id)?.raised ?? 0), 0);
   const href = racePath(state, race);
@@ -85,7 +85,7 @@ export default function RaceOverviewCard() {
                     i === 0 ? "bg-accent/60" : ""
                   }`}
                 >
-                  {i === 0 && rows.length > 1 && (
+                  {(result ? outcomeLabel(result, r.c.slug) === "Won" : i === 0 && rows.length > 1) && (
                     <span className="absolute left-2 top-2 rounded-sm bg-background px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                       {result ? "Won" : "Leads"}
                     </span>
@@ -99,9 +99,9 @@ export default function RaceOverviewCard() {
                   </div>
                   <div className="text-xs text-muted-foreground">{partyLabel(r.c.party)}</div>
                   <div className="mt-1.5 font-display text-xl font-bold tabular-nums">
-                    {share(r.c.slug) !== null ? `${share(r.c.slug)!.toFixed(1)}%` : result ? "—" : anyPoll ? (r.pct !== null ? `${r.pct.toFixed(1)}%` : "—") : formatCurrency(r.raised)}
+                    {share(r.c.slug) !== null ? `${share(r.c.slug)!.toFixed(1)}%` : anyPoll && !result ? (r.pct !== null ? `${r.pct.toFixed(1)}%` : "—") : formatCurrency(r.raised)}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">{result ? "of the vote" : anyPoll ? "polling average" : "raised"}</div>
+                  <div className="text-[11px] text-muted-foreground">{share(r.c.slug) !== null ? "of the vote" : anyPoll && !result ? "polling average" : "raised"}</div>
                 </div>
               ))}
             </div>

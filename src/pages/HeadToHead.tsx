@@ -6,7 +6,7 @@ import { pollingSourceLabel } from "@/states/registry";
 import { comparisonDefaults, comparisonPair } from "@/lib/headToHead";
 import CandidateCard, { type CandidateCardStats } from "@/components/CandidateCard";
 import { CandidateSummary } from "@/components/RaceSummary";
-import { raceResult } from "@/states/results";
+import { raceResult, resultRank } from "@/states/results";
 import { fundingSlices } from "@/lib/raceSummary";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,7 +27,7 @@ export default function HeadToHead({ statsBySlug }: { statsBySlug: Map<string, C
     return pct !== null && Number.isFinite(pct) && pct > 0 ? pct : null;
   };
   const defaults = comparisonDefaults(candidates, (c) => totalsQuery.data?.get(c.id)?.raised ?? 0, poll,
-    (c) => result?.shares[c.slug] ?? null);
+    (c) => resultRank(result, c.slug));
   const [left, right] = comparisonPair(candidates, defaults, params.get("left"), params.get("right"));
 
   const sharedCategories = new Set(
@@ -55,7 +55,7 @@ export default function HeadToHead({ statsBySlug }: { statsBySlug: Map<string, C
               <CandidateCard key={candidate.id} candidate={candidate}
                 stats={statsBySlug.get(candidate.slug) ?? { pollPct: poll(candidate), pollDelta: null, pollSeries: [], raised: totalsQuery.data?.get(candidate.id)?.raised ?? 0 }}
                 rank={side + 1} comparison />
-            ) : <div key={side} className="min-w-0 rounded-lg border bg-card p-5 text-sm text-muted-foreground">No opposing candidate listed.</div>)}
+            ) : <div key={side} className="min-w-0 rounded-lg border bg-card p-5 text-sm text-muted-foreground">{result?.unlisted.length ? `No campaign finance records for ${result.unlisted[0].name} here yet.` : "No opposing candidate listed."}</div>)}
           </section>
           <section aria-label="Candidate stats" className="grid grid-cols-2 gap-3 sm:gap-4 items-stretch [&>*]:min-w-0">
             {[left, right].map((candidate, side) => candidate ? (

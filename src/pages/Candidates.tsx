@@ -2,7 +2,7 @@ import { useCandidates, useCandidateTotals } from "@/hooks/useCandidates";
 import { useRaceConfig, useStateConfig } from "@/states/StateContext";
 import { isGeneralMatchup, pollRowIsCandidate, readCandidatePct, useRacePolling, useRacePolls } from "@/hooks/usePolling";
 import CandidateCard, { type CandidateCardStats } from "@/components/CandidateCard";
-import { raceResult } from "@/states/results";
+import { raceResult, resultRank } from "@/states/results";
 import { offBallotLast } from "@/lib/candidateStatus";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,11 +66,11 @@ export default function Candidates() {
   const hasPollingSource = !!race.pollingSourceUrl;
   const ranked = (candidates ?? [])
     .map((c) => ({ c, stats: statsBySlug.get(c.slug)! }))
-    .filter((x) => !hasPollingSource || !!result?.shares[x.c.slug] || (x.stats?.pollPct !== null && x.stats?.pollPct !== undefined))
+    .filter((x) => !hasPollingSource || resultRank(result, x.c.slug) !== null || (x.stats?.pollPct !== null && x.stats?.pollPct !== undefined))
     .sort(
       (a, b) =>
         offBallotLast(a.c, b.c) ||
-        (result?.shares[b.c.slug] ?? -1) - (result?.shares[a.c.slug] ?? -1) ||
+        (resultRank(result, b.c.slug) ?? -1) - (resultRank(result, a.c.slug) ?? -1) ||
         (b.stats?.pollPct ?? -1) - (a.stats?.pollPct ?? -1) ||
         (b.stats?.raised ?? 0) - (a.stats?.raised ?? 0),
     );
@@ -85,7 +85,7 @@ export default function Candidates() {
           The candidates
         </h1>
         <p className="text-base text-muted-foreground">
-          {result ? "Ranked by share of the vote." : hasPollingSource ? "Ranked by polling average, then by total raised." : "Ranked by total raised."}
+          {result ? (Object.keys(result.shares).length ? "Ranked by share of the vote." : "Winners first, then by total raised.") : hasPollingSource ? "Ranked by polling average, then by total raised." : "Ranked by total raised."}
         </p>
       </section>
 

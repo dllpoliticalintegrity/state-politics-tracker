@@ -66,6 +66,7 @@ export default function CandidateDetail() {
   const socialLinks = candidateSocialLinks(candidate);
   const result = raceResult(stateCfg.code, race);
   const outcome = inactiveLabel(candidate.status) ? null : outcomeLabel(result, candidate.slug);
+  const share = result?.shares[candidate.slug];
 
   // Aggregate across cycles
   const totals = (summaries ?? []).reduce(
@@ -221,7 +222,8 @@ export default function CandidateDetail() {
                         : "bg-muted text-muted-foreground"
                     }`}
                   >
-                    {outcome} · <span className="tabular-nums">{result!.shares[candidate.slug].toFixed(1)}%</span> of the vote
+                    {outcome}
+                    {share !== undefined && <> · <span className="tabular-nums">{share.toFixed(1)}%</span> of the vote</>}
                   </span>
                 )}
                 {!outcome && ballotLabel(candidate.status) && (
