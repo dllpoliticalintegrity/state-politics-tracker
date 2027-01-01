@@ -15,15 +15,15 @@ import {
 } from "@/states/registry";
 
 describe("state registry", () => {
-  it("covers the statemoney.us states plus Michigan, California, Iowa and Kentucky, reading only Oregon from LPT", () => {
-    expect(liveStates().map((s) => s.code).sort()).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "oh", "or", "tx", "wi"]);
+  it("covers the statemoney.us states plus Michigan, California, Iowa, Kentucky and New Jersey, reading only Oregon from LPT", () => {
+    expect(liveStates().map((s) => s.code).sort()).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "nj", "oh", "or", "tx", "wi"]);
     // Only the states the tracker has no rows for yet read LPT (plan doc).
     expect(liveStates().filter((s) => s.source === "lpt").map((s) => s.code)).toEqual(["or"]);
-    expect(liveStates().filter((s) => s.source === "tracker").map((s) => s.code)).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "oh", "tx", "wi"]);
+    expect(liveStates().filter((s) => s.source === "tracker").map((s) => s.code)).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "nj", "oh", "tx", "wi"]);
     for (const s of STATES) expect(["lpt", "tracker"]).toContain(s.source);
     // Hidden states keep their dashboards and pipelines; the hub just does not list them as live.
     const hidden = hiddenStates().map((s) => s.code).sort();
-    expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nj", "nv", "pa", "va"]);
+    expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nv", "pa", "va"]);
     for (const s of hiddenStates()) {
       expect(s.status).not.toBe("live");
       expect(hasDashboard(s)).toBe(true);
@@ -177,11 +177,11 @@ describe("state registry", () => {
     expect(getState(undefined)).toBeUndefined();
   });
 
-  it("dates Kentucky's pages to 2027 and every other live state's to 2026", () => {
+  it("dates Kentucky's and New Jersey's pages to 2027 and every other live state's to 2026", () => {
     expect(getState("ky")!.races!.map((r) => r.office)).toEqual([
       "governor", "attorney-general", "secretary-of-state", "auditor", "treasurer", "agriculture-commissioner",
     ]);
-    for (const s of liveStates()) expect(stateElectionYear(s), s.code).toBe(s.code === "ky" ? "2027" : "2026");
+    for (const s of liveStates()) expect(stateElectionYear(s), s.code).toBe(["ky", "nj"].includes(s.code) ? "2027" : "2026");
     expect(liveElectionYears()).toBe("2026 and 2027");
   });
 });
