@@ -1,0 +1,132 @@
+"""
+Legislative roster from the state's own campaign-finance filings ->
+cf_candidates, for states and years the Local Politics Tracker doesn't cover
+(states.json "registry_roster").
+
+A candidate committee that names its candidate, office, district and election
+is a declared fundraiser for that seat, whether or not the candidate ends up
+on the ballot, so every row is added as "active"; who qualified is settled
+later by hand or by the ballot list.
+
+    "registry_roster": {"state-senate": "<regex>", "state-house": "<regex>"}
+
+Each regex is matched against SLCF's `office` (case-insensitive). Only rows
+whose election_year is the state's cycle and whose district is a number within
+"districts" are used; everything else is counted and reported, never guessed.
+
+Idempotent by slug ("<first>-<last>-va-hd12"). An existing row only gains a
+missing committee ref: name, party and status are editorial once it exists.
+Nothing is deleted.
+"""
+
+import csv
+import re
+from collections import defaultdict
+from pathlib import Path
+
+import rest
+from roster import display_name, drop_conflicting_refs, name_slug, norm, party, patch_rows
+
+PREFIX = {"state-senate": "sd", "state-house": "hd"}
+_TITLES = re.compile(r"^(?:(?:the\s+)?hon(?:orable)?|mrs?|ms|mx|dr|rev|del|delegate|sen|senator)\.?\s+", re.I)
+
+
+def district_of(row):
+    """"12", "12th District", "House District 012" -> 12; None without exactly
+    one number."""
+    found = re.findall(r"\d+", row.get("district") or "")
+    return int(found[0]) if len(found) == 1 else None
+
+
+def person_name(row):
+    name = " ".join((row.get("candidate_name") or "").split())
+    while _TITLES.match(name):
+        name = _TITLES.sub("", name)
+    return display_name(name)
+
+
+def build(st, entry, candidates):
+    """(rows for cf_candidates, stats)."""
+    cycle = str(entry.get("cycle", "2026"))
+    conf = entry["registry_roster"]
+    offices = {o: re.compile(conf[o], re.I) for o in PREFIX if o in conf}
+    limits = conf.get("districts", {})
+    out, stats = {}, defaultdict(int)
+    for row in candidates:
+        if (row.get("election_year") or "").strip() != cycle:
+            stats["other_year"] += 1
+            continue
+        office = next((o for o, rx in offices.items() if rx.search(row.get("office") or "")), None)
+        if not office:
+            stats["other_office"] += 1
+            continue
+        d = district_of(row)
+        if d is None or not 1 <= d <= limits.get(office, 999):
+            stats["no_district"] += 1
+            continue
+        fid, name = (row.get("state_filer_id") or "").strip(), person_name(row)
+        if not fid or not name:
+            stats["no_name_or_id"] += 1
+            continue
+        slug, ref = f"{name_slug(name)}-{st}-{PREFIX[office]}{d}", f"{st}:{fid}"
+        have = out.get(slug)
+        if have:                      # a second committee, or NJ's primary and general ids
+            if ref not in have["filer_refs"]:
+                have["filer_refs"].append(ref)
+            have["party"] = have["party"] or party(row.get("party"))
+            continue
+        out[slug] = {"state": st, "office": office, "district": str(d), "slug": slug,
+                     "name": name, "party": party(row.get("party")), "election_year": int(cycle),
+                     "status": "active", "committee_name": None, "filer_refs": [ref],
+                     "featured": False}
+    # Same surname, same seat: maybe one person under two names, maybe relatives.
+    # Listed for a person to check, never merged here.
+    seats = defaultdict(list)
+    for r in out.values():
+        seats[(r["office"], r["district"], norm(r["name"]).split()[-1])].append(r["name"])
+    stats["review"] = [f"{o} {d}: {' / '.join(ns)}" for (o, d, _), ns in sorted(seats.items())
+                       if len(ns) > 1]
+    return list(out.values()), stats
+
+
+def sync_state(st, entry, candidates, dry_run=False, report=None, log=print):
+    rows, stats = build(st, entry, candidates)
+    live = rest.get_all(f"cf_candidates?state=eq.{st}&select=id,slug,office,filer_refs&order=id")
+    by_slug = {r["slug"]: r for r in live}
+    by_ref = {(r["office"], ref): r for r in live for ref in r.get("filer_refs") or []}
+    for row in rows:                  # a renamed candidate keeps their page
+        if row["slug"] not in by_slug:
+            hit = next((by_ref[(row["office"], f)] for f in row["filer_refs"]
+                        if (row["office"], f) in by_ref), None)
+            if hit:
+                row["slug"] = hit["slug"]
+    claimed = {ref: r["slug"] for r in live for ref in r.get("filer_refs") or []}
+    drop_conflicting_refs(rows, claimed, stats, log)
+    inserts, updates = [], []
+    for row in rows:
+        cur = by_slug.get(row["slug"])
+        if cur is None:
+            inserts.append(row)
+            continue
+        refs = list(cur.get("filer_refs") or [])
+        missing = [f for f in row["filer_refs"] if f not in refs]
+        if missing:
+            updates.append((cur["id"], {"filer_refs": refs + missing}))
+    log(f"   registry roster: {len(rows)} candidates, {len(inserts)} new, {len(updates)} updated"
+        f"{' (dry run)' if dry_run else ''}; skipped {stats['other_year']} other years, "
+        f"{stats['other_office']} other offices, {stats['no_district']} without a district, "
+        f"{stats['no_name_or_id']} without a name or id")
+    for line in stats["review"]:
+        log(f"   registry roster: same surname, check: {line}")
+    if report:
+        path = Path(report).with_name(f"roster-{st}.csv")
+        with open(path, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["office", "district", "name", "party", "slug", "filer_refs"],
+                               extrasaction="ignore")
+            w.writeheader()
+            w.writerows(dict(r, filer_refs=" ".join(r["filer_refs"])) for r in rows)
+    if not dry_run:
+        for i in range(0, len(inserts), 200):
+            rest.upsert("cf_candidates", inserts[i:i + 200], conflict="slug", resolution="ignore")
+        patch_rows(updates)
+    return rows
