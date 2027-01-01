@@ -302,6 +302,53 @@ class RunStateTest(unittest.TestCase):
         self.assertEqual(flags(["no SLCF run log at /x"]), ["--no-prune"])
 
 
+class IncompleteScrapeTest(unittest.TestCase):
+    def run_ga(self, errors):
+        entry = {"pipeline": "slcf", "ie": True, "ie_all_or_nothing": True}
+        with mock.patch.object(load_cf, "manifest_entry", return_value=entry), \
+             mock.patch.object(run_state, "sync", return_value=errors), \
+             mock.patch.object(load_cf, "main", return_value=0) as load, \
+             contextlib.redirect_stdout(io.StringIO()):
+            return run_state.main(["ga"]), load.call_args[0][0]
+
+    def test_all_or_nothing_state_holds_outside_spending_and_stays_red(self):
+        rc, args = self.run_ga(["public_committees: returned no rows"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--no-ie", args)
+        rc, args = self.run_ga([])
+        self.assertEqual((rc, args), (0, ["--state", "ga"]))
+
+
+class KeysetTest(unittest.TestCase):
+    def test_by_date_reads_every_row_once_ties_and_undated_included(self):
+        from urllib import parse
+        rows = [{"id": f"{i:03d}", "d": d} for i, d in enumerate(
+            ["2026-01-02"] * 7 + ["2026-01-01"] * 4 + ["2025-12-31"] + [None] * 5)]
+
+        def http(url, **kw):
+            q = parse.parse_qs(parse.urlsplit(url).query)
+            null = "is.null" in q["d"]
+            left = [r for r in rows if (r["d"] is None) == null]
+            if null:
+                self.assertEqual(q["order"], ["id.asc"])
+                if "id" in q:
+                    left = [r for r in left if r["id"] > q["id"][0][3:]]
+            else:
+                self.assertEqual(q["order"], ["d.desc,id.asc"])
+                if "or" in q:
+                    day = next(v for v in q["d"] if v.startswith("lte."))[4:]
+                    last = q["or"][0].rsplit("id.gt.", 1)[1].rstrip(")")
+                    self.assertEqual(q["or"], [f"(d.lt.{day},and(d.eq.{day},id.gt.{last}))"])
+                    left = [r for r in left if r["d"] < day or (r["d"] == day and r["id"] > last)]
+                left.sort(key=lambda r: r["id"])
+                left.sort(key=lambda r: r["d"], reverse=True)
+            return json.dumps(left[:int(q["limit"][0])]).encode()
+
+        with mock.patch.object(rest, "http", side_effect=http):
+            got = rest.get_keyset("t?select=id,d", page=3, by_date="d")
+        self.assertEqual([r["id"] for r in got], [r["id"] for r in rows])
+
+
 class ManifestTest(unittest.TestCase):
     def test_texas_keeps_its_infrastructure_and_michigan_keeps_its_rosters(self):
         states = json.loads((PIPELINES / "states.json").read_text())["states"]

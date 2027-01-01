@@ -14,7 +14,8 @@
     "soft_fail: why a failure is reported as a warning instead of failing the run; remove it the day the source works again.",
     "dry_run_only: the state may only be dispatched with dry_run on (a new SLCF state, before its first reconciliation). prune: delete live rows SLCF no longer has, after each load (load_cf.py --prune) prune_min_share: a lower truncation guard for a cutover run that deletes many pilot duplicates (default 0.9); remove it once that run is done.",
     "rereports: filing_id is the report a receipt came on (AK's APOC Result, WI's Sunshine report id); a gift listed on more than one report (a 24-hour or late-contribution report, then the regular report) keeps only the latest report's copy (load_cf.rereport_latest).",
-    "ie_refiled: an IE re-disclosed on a later report keeps only the latest copy (ie.drop_refiled); only where the IE filing_id is the report (WI) or absent with re-disclosures in id batches (AZ), never where it is a per-transaction id (GA, MI)."
+    "ie_refiled: an IE re-disclosed on a later report keeps only the latest copy (ie.drop_refiled); only where the IE filing_id is the report (WI) or absent with re-disclosures in id batches (AZ), never where it is a per-transaction id (GA, MI).",
+    "ie_all_or_nothing: after any scrape error, leave the outside-spending tables untouched and end the job red (run_state.py), because a partial load would duplicate buys under other ids (GA). ie_prune_min_share: prune_min_share for the outside-spending tables alone; one-off, like prune_min_share."
   ],
   "states": {
     "tx": { "pipeline": "tec", "note": "permanent: TEC importer, tx-finance-sync.yml" },
@@ -55,11 +56,11 @@
             "type_from_name_parts": true, "category_field": null,
             "skip_types": { "expenditures": ["other distribution"] },
             "note": "on SLCF since 2026-10-18: state_filer_id = Division account number (filer_refs fl:<AcctNum>); no txn ids, rows hash; Other Distributions skipped (itemizations of reimbursements already counted); ~30 min nightly, headless Chromium" },
-    "ga": { "pipeline": "slcf", "cycle": "2026", "lpt_roster": true, "ie": true, "since": "2024-01-01", "prune": true,
+    "ga": { "pipeline": "slcf", "cycle": "2026", "lpt_roster": true, "ie": true, "ie_all_or_nothing": true, "ie_prune_min_share": 0.85, "since": "2024-01-01", "prune": true,
             "lpt_statewide": ["public-service-commissioner", "agriculture-commissioner", "insurance-commissioner", "labor-commissioner", "superintendent-of-education"], "lpt_unconfirmed": ["public-service-commissioner"],
             "individual_types": ["individual", "self"], "category_field": "purpose",
             "unitemized": { "label": "Unitemized (small-dollar) contributions", "type": null },
-            "note": "on SLCF since 2026-10-15: txn_id = Peachfile Transaction Id (the pilot's ga:<id>); loans move from contributions to cf_loans" },
+            "note": "on SLCF since 2026-10-15: txn_id = Peachfile Transaction Id (the pilot's ga:<id>); loans move from contributions to cf_loans; ie_prune_min_share is for the first complete run after 2027-01-01 only: that night's partial load left 294 duplicate outside-spending rows, so a complete run is 88% of what is live. Remove it after" },
     "hi": { "pipeline": "pilot", "cycle": "2026", "since": "2022-11-09", "prune": true, "prune_min_share": 0.45,
             "individual_types": ["individual", "immediate family", "candidate"],
             "skip_types": { "contributions": ["refund", "interest", "other", "rebate", "sale of durable asset"] },
