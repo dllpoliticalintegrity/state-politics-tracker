@@ -41,6 +41,15 @@ class RegistryRosterTest(unittest.TestCase):
                          ("Sara Johnson Ward", "Democrat", 2027))
         self.assertEqual((stats["no_district"], stats["other_year"], stats["other_office"]), (2, 1, 1))
 
+    def test_people_marked_not_running_are_left_out(self):
+        conf = dict(STATES["va"], registry_roster=dict(STATES["va"]["registry_roster"], not_running=["CC-9"]))
+        rows, stats = roster_registry.build("va", conf, [
+            cand("Al Gone", "Member Senate of Virginia", "10", "CC-9"),
+            cand("Jo Roe Jr.", "Member Senate of Virginia", "10", "CC-3"),
+            cand("Al Doe Jr.", "Member Senate of Virginia", "10", "CC-4")])
+        self.assertEqual([r["name"] for r in rows], ["Jo Roe Jr.", "Al Doe Jr."])
+        self.assertEqual((stats["not_running"], stats["review"]), (1, []))
+
     def test_new_jersey_primary_and_general_ids_are_one_candidate(self):
         rows, _ = roster_registry.build("nj", STATES["nj"], [
             cand("ANTHONY M BUCCO", "STATE SENATE", "25", "1", party="REPUBLICAN"),

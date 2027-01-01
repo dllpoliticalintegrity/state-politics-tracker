@@ -3,10 +3,11 @@ Legislative roster from the state's own campaign-finance filings ->
 cf_candidates, for states and years the Local Politics Tracker doesn't cover
 (states.json "registry_roster").
 
-A candidate committee that names its candidate, office, district and election
-is a declared fundraiser for that seat, whether or not the candidate ends up
-on the ballot, so every row is added as "active"; who qualified is settled
-later by hand or by the ballot list.
+An open committee is not proof that its candidate is running: a member who has
+since moved on can keep one open for the old seat (John McGuire, now in
+Congress, still files for Virginia's Senate District 10). Every row is added
+as "active", so read the dry run's list before a state's first load, and list
+the people who are not running under "not_running" (their filer ids).
 
     "registry_roster": {"state-senate": "<regex>", "state-house": "<regex>"}
 
@@ -25,7 +26,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import rest
-from roster import display_name, drop_conflicting_refs, name_slug, norm, party, patch_rows
+from roster import _name_words, display_name, drop_conflicting_refs, name_slug, party, patch_rows
 
 PREFIX = {"state-senate": "sd", "state-house": "hd"}
 _TITLES = re.compile(r"^(?:(?:the\s+)?hon(?:orable)?|mrs?|ms|mx|dr|rev|del|delegate|sen|senator)\.?\s+", re.I)
@@ -65,6 +66,9 @@ def build(st, entry, candidates):
             stats["no_district"] += 1
             continue
         fid, name = (row.get("state_filer_id") or "").strip(), person_name(row)
+        if fid in conf.get("not_running", ()):
+            stats["not_running"] += 1
+            continue
         if not fid or not name:
             stats["no_name_or_id"] += 1
             continue
@@ -83,7 +87,7 @@ def build(st, entry, candidates):
     # Listed for a person to check, never merged here.
     seats = defaultdict(list)
     for r in out.values():
-        seats[(r["office"], r["district"], norm(r["name"]).split()[-1])].append(r["name"])
+        seats[(r["office"], r["district"], (_name_words(r["name"]) or [""])[-1])].append(r["name"])
     stats["review"] = [f"{o} {d}: {' / '.join(ns)}" for (o, d, _), ns in sorted(seats.items())
                        if len(ns) > 1]
     return list(out.values()), stats
@@ -118,6 +122,9 @@ def sync_state(st, entry, candidates, dry_run=False, report=None, log=print):
         f"{stats['no_name_or_id']} without a name or id")
     for line in stats["review"]:
         log(f"   registry roster: same surname, check: {line}")
+    if dry_run:
+        for r in sorted(rows, key=lambda r: (r["office"], int(r["district"]), r["name"])):
+            log(f"   candidate | {r['office']} {r['district']} | {r['name']} | {r['party']} | {' '.join(r['filer_refs'])}")
     if report:
         path = Path(report).with_name(f"roster-{st}.csv")
         with open(path, "w", newline="") as f:

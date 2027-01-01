@@ -354,6 +354,9 @@ def write_filers(path, clean_dir, since):
         w.writeheader()
         for f in sorted(filers.values(), key=lambda f: -f["raised"]):
             w.writerow(dict(f, raised=round(f["raised"], 2), spent=round(f["spent"], 2)))
+            # Also in the job log: the report file needs a signed-in download.
+            print(f"   filer | {f['state_filer_id']} | {f['name']} | {f['raised']:.0f} | "
+                  f"{f['spent']:.0f} | {f['last_date']}")
     print(f"   {len(filers)} filers with money since {since} -> {path}", flush=True)
 
 
