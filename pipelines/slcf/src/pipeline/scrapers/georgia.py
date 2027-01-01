@@ -263,6 +263,42 @@ def _probe_year(session: requests.Session, year: str, tx_type: str = "TCON") -> 
         return "error"
 
 
+# Peachfile's paged JSON endpoints sometimes answer 200 with no items at all:
+# on 2027-01-01 the committee registry and every outside-spending year came
+# back empty in a run whose other downloads were complete (525 committees and
+# 1,688 transactions the day before). An empty or short answer is asked for
+# again after these waits (seconds) and then reported as an error, never saved
+# as a complete file.
+INCOMPLETE_WAITS = (15, 60, 180)
+
+
+def _incomplete(items: list, total: int | None, may_be_empty: bool = False) -> str:
+    """Why a paged result can't be the whole list, or '' when it can."""
+    if not items and not may_be_empty:
+        return "returned no rows"
+    if len(items) < (total or 0):
+        return f"returned {len(items):,} of {total:,} rows"
+    return ""
+
+
+def _fetch_complete(log, filename: str, fetch, may_be_empty: bool = False):
+    """fetch() -> (items, totalItems), or None after it has logged its own
+    error. Repeats an incomplete answer; returns the items, or None (error
+    logged) when it stays incomplete."""
+    for wait in (*INCOMPLETE_WAITS, None):
+        got = fetch()
+        if got is None:
+            return None
+        why = _incomplete(*got, may_be_empty)
+        if not why:
+            return got[0]
+        if wait is not None:
+            log.warning(f"  {filename}: {why}; trying again in {wait}s")
+            time.sleep(wait)
+    log.file_download_error(filename=filename, error=why)
+    return None
+
+
 # ============================ entities ==============================
 
 def download_entities(log, session: requests.Session) -> tuple[int, int] | None:
@@ -384,34 +420,28 @@ def download_public_committees(log, session: requests.Session) -> int | None:
                     if fid:
                         existing_ids.add(fid)
 
-    all_items = []
-    page = 1
-    total_items = None
+    def fetch():
+        items_all, total, page = [], None, 1
+        try:
+            while True:
+                payload = {"pageNumber": page, "pageSize": ENTITY_PAGE_SIZE}
+                resp = session.post(COMMITTEE_ENDPOINT, json=payload, timeout=60)
+                resp.raise_for_status()
+                data = resp.json()["data"]
+                if total is None:
+                    total = data.get("totalItems", 0)
+                items = data.get("items") or []
+                items_all.extend(items)
+                if not items or len(items_all) >= total:
+                    return items_all, total
+                page += 1
+                time.sleep(0.2)
+        except Exception as e:
+            log.file_download_error(filename="public_committees", error=str(e))
+            return None
 
-    try:
-        while True:
-            payload = {"pageNumber": page, "pageSize": ENTITY_PAGE_SIZE}
-            resp = session.post(COMMITTEE_ENDPOINT, json=payload, timeout=60)
-            resp.raise_for_status()
-            body = resp.json()
-            data = body["data"]
-
-            if total_items is None:
-                total_items = data.get("totalItems", 0)
-
-            items = data.get("items") or []
-            if not items:
-                break
-
-            all_items.extend(items)
-
-            if len(all_items) >= total_items:
-                break
-            page += 1
-            time.sleep(0.2)
-
-    except Exception as e:
-        log.file_download_error(filename="public_committees", error=str(e))
+    all_items = _fetch_complete(log, "public_committees", fetch)
+    if all_items is None:
         return None
 
     new_committees = [r for r in all_items
@@ -632,6 +662,12 @@ def _fetch_ie_years(session: requests.Session) -> list[int]:
     return list(range(2022, datetime.today().year + 3))
 
 
+def _last_general_year(today: datetime | None = None) -> int:
+    """The last even year that is over: 2026 through 2027 and 2028."""
+    y = (today or datetime.today()).year - 1
+    return y - y % 2
+
+
 def download_independent_expenditures(log, year: int,
                                       session: requests.Session) -> tuple[str, int] | None:
     """
@@ -646,8 +682,10 @@ def download_independent_expenditures(log, year: int,
 
     Returns (filename, row_count) -- row_count is the transaction count,
     not the flattened row count, matching the manifest convention
-    elsewhere (rows = source records) -- 0 is a valid success, not a
-    failure. Returns None only on repeated request failure.
+    elsewhere (rows = source records). 0 is a valid success for most years
+    (the lookup offers years nobody has filed for), but not for the last
+    completed general-election year, which always has some. Returns None on
+    repeated request failure or an answer that stays empty or short.
     """
     filename = f"independent_expenditures_{year}.csv"
     out_path = RAW_DIR / filename
@@ -655,40 +693,38 @@ def download_independent_expenditures(log, year: int,
     log.file_download_start(filename=filename)
     t0 = time.perf_counter()
 
-    all_items = []
-    total_items = None
-    page = 1
+    def fetch():
+        items_all, total, page = [], None, 1
+        while True:
+            payload = dict(IE_BASE_PAYLOAD, electionYear=str(year),
+                           pageNumber=page, pageSize=IE_PAGE_SIZE)
+            body = None
+            for attempt in range(3):
+                try:
+                    resp = session.post(IE_ENDPOINT, json=payload, timeout=60)
+                    resp.raise_for_status()
+                    body = resp.json()
+                    break
+                except Exception as e:
+                    if attempt == 2:
+                        log.file_download_error(filename=filename, error=str(e))
+                        return None
+                    time.sleep(2 * (attempt + 1))
 
-    while True:
-        payload = dict(IE_BASE_PAYLOAD, electionYear=str(year),
-                       pageNumber=page, pageSize=IE_PAGE_SIZE)
-        body = None
-        for attempt in range(3):
-            try:
-                resp = session.post(IE_ENDPOINT, json=payload, timeout=60)
-                resp.raise_for_status()
-                body = resp.json()
-                break
-            except Exception as e:
-                if attempt == 2:
-                    log.file_download_error(filename=filename, error=str(e))
-                    return None
-                time.sleep(2 * (attempt + 1))
+            data = body.get("data") or {}
+            if total is None:
+                total = data.get("totalItems", 0)
+            items = data.get("items") or []
+            items_all.extend(items)
+            if not items or len(items_all) >= total:
+                return items_all, total
+            page += 1
+            time.sleep(0.2)
 
-        data = body.get("data") or {}
-        if total_items is None:
-            total_items = data.get("totalItems", 0)
-
-        items = data.get("items") or []
-        if not items:
-            break
-
-        all_items.extend(items)
-
-        if len(all_items) >= total_items:
-            break
-        page += 1
-        time.sleep(0.2)
+    all_items = _fetch_complete(log, filename, fetch,
+                                may_be_empty=int(year) != _last_general_year())
+    if all_items is None:
+        return None
 
     rows = [r for item in all_items for r in _flatten_ie_item(item)]
 

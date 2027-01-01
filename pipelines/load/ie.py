@@ -508,9 +508,11 @@ def load_ie(st, entry, clean_dir, cands, dry_run, since, cycle, ids, open_table,
     """Run the outside-spending stage for one state. Returns the stats dict.
 
     Prune (do_prune, from the state's `prune` and run_state's --no-prune)
-    deletes this state's slcf rows the run did not produce, and refuses when
-    the run produced fewer than min_share of what is live -- the main
-    loader's guard, so a partial scrape never empties a race."""
+    deletes this state's slcf rows the run did not produce. When the run
+    produced fewer than min_share of what is live it refuses before writing
+    anything: a partial scrape's rows can carry other ids than the live ones,
+    and loading them without the prune counts the same buys twice (Georgia
+    2027-01-01: 294 extra rows, $4.9M)."""
     comm_reader = open_table(clean_dir, "committees")
     if comm_reader is None:
         raise SystemExit(f"{st}: committees missing from {clean_dir} — the outside-spending "
@@ -548,8 +550,7 @@ def load_ie(st, entry, clean_dir, cands, dry_run, since, cycle, ids, open_table,
     if dry_run:
         return stats
 
-    if comm_out:
-        rest.upsert("cf_ie_committees", comm_out, conflict="filer_ident")
+    loads = []
     for table, rows in (("cf_independent_expenditures", ie_out), ("cf_ie_contributions", contrib_out)):
         # What was live before this run writes anything, as load_cf does: read
         # after the upsert, a run whose ids changed counts its own new rows
@@ -558,15 +559,21 @@ def load_ie(st, entry, clean_dir, cands, dry_run, since, cycle, ids, open_table,
         # beside the corrected one).
         live = rest.get_all(f"{table}?select=id,source_txn_id&{_prefix_filter(st)}&order=id") \
             if do_prune else []
+        keep = {r["source_txn_id"] for r in rows}
+        if live and len(keep) < min_share * len(live):
+            raise SystemExit(f"{st}: refusing to load {table} — this run produced {len(keep)} "
+                             f"rows against {len(live)} live (below {min_share:.0%}); "
+                             f"outside spending left as it was")
+        loads.append((table, rows, live, keep))
+
+    if comm_out:
+        rest.upsert("cf_ie_committees", comm_out, conflict="filer_ident")
+    for table, rows, live, keep in loads:
         for i in range(0, len(rows), 500):
             rest.upsert(table, rows[i:i + 500])
         if not do_prune:
             log(f"   {table}: loaded {len(rows)} (no prune)")
             continue
-        keep = {r["source_txn_id"] for r in rows}
-        if live and len(keep) < min_share * len(live):
-            raise SystemExit(f"{st}: refusing to prune {table} — this run produced {len(keep)} "
-                             f"rows against {len(live)} live (below {min_share:.0%})")
         stale = [r["id"] for r in live if r["source_txn_id"] not in keep]
         for i in range(0, len(stale), 200):
             rest.delete(f"{table}?{_prefix_filter(st)}&id=in.({','.join(stale[i:i + 200])})")

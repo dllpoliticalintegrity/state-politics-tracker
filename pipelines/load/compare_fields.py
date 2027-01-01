@@ -65,7 +65,7 @@ def main(argv=None):
             live = rest.get_keyset(
                 f"{t}?select=id,source_txn_id,{','.join(f for f in fields if f != 'amount')},amount"
                 f"&source=eq.slcf&candidate_id=eq.{cid}",
-                by_amount=t == "cf_contributions")
+                by_date="contribution_date" if t == "cf_contributions" else None)
             for row in live:
                 n = new[t].get(row["source_txn_id"])
                 if n is None:
