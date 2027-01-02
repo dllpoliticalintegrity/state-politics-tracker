@@ -20,6 +20,8 @@ on:
       - "TX finance sync"
     types: [completed]
   workflow_dispatch:
+  push: # temporary, to test the secret before the merge
+    branches: [claude/project-thread-dep91c]
 
 permissions:
   actions: read
@@ -27,7 +29,7 @@ permissions:
 jobs:
   alert:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
       contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -38,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WEBHOOK_URL: ${{ secrets.SLACK_DEV_WEBHOOK_URL }}
-          EVENT_NAME: ${{ github.event_name }}
+          EVENT_NAME: workflow_dispatch
           RUN: ${{ toJSON(github.event.workflow_run) }}
           REPO: ${{ github.repository }}
           REPO_NAME: ${{ github.event.repository.name }}
