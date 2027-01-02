@@ -423,6 +423,9 @@ def main(argv=None):
         sys.exit("Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY "
                  "(or SUPABASE_KEY = the anon key, for --dry-run)")
     entry = manifest_entry(st)
+    if entry.get("from_lpt") and not args.dry_run:
+        sys.exit(f"{st}: its live rows are a copy from LPT (states.json from_lpt). Delete the "
+                 f"source = 'lpt' rows and remove from_lpt first, or every gift counts twice")
     since = since_of(entry)
     do_prune = entry.get("prune", False) if args.prune is None else args.prune
     do_prune_ie = do_prune if args.prune_ie is None else (do_prune and args.prune_ie)
