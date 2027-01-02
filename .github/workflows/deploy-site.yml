@@ -11,6 +11,11 @@ on:
       state:
         description: "Two-letter state code (must have a state_sites row)"
         required: true
+      attach_domain:
+        description: "Also attach the row's hostname and its www to the Worker (first deploy; the domain must be in the Cloudflare account)"
+        type: boolean
+        required: false
+        default: false
 
 run-name: Deploy site ${{ inputs.state }}
 
@@ -47,6 +52,9 @@ jobs:
           if [ "$worker" = "state-politics-tracker" ] || ! printf '%s' "$worker" | grep -Eq -- '-politics-tracker$'; then
             echo "::error::worker_name '$worker' is reserved or does not end in -politics-tracker"; exit 1
           fi
+          if ! printf '%s' "$host" | grep -Eq '^[a-z0-9-]+(\.[a-z0-9-]+)+$'; then
+            echo "::error::hostname '$host' is not a plain domain name"; exit 1
+          fi
           echo "state=$st" >> "$GITHUB_OUTPUT"
           echo "worker=$worker" >> "$GITHUB_OUTPUT"
           echo "hostname=$host" >> "$GITHUB_OUTPUT"
@@ -67,8 +75,9 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --name ${{ steps.site.outputs.worker }} --var SITE_STATE:${{ steps.site.outputs.state }}
+          command: deploy --name ${{ steps.site.outputs.worker }} --var SITE_STATE:${{ steps.site.outputs.state }}${{ inputs.attach_domain && format(' --domain {0} --domain www.{0}', steps.site.outputs.hostname) || '' }}
 
       - name: What's next
+        if: ${{ !inputs.attach_domain }}
         run: |
-          echo "::notice::Deployed ${{ steps.site.outputs.worker }} for ${{ steps.site.outputs.state }}. One-time: attach ${{ steps.site.outputs.hostname }} and www.${{ steps.site.outputs.hostname }} to that Worker in Cloudflare (Workers → ${{ steps.site.outputs.worker }} → Settings → Domains & Routes)."
+          echo "::notice::Deployed ${{ steps.site.outputs.worker }} for ${{ steps.site.outputs.state }}. One-time: run this again with attach_domain on, or attach ${{ steps.site.outputs.hostname }} and www.${{ steps.site.outputs.hostname }} to that Worker in Cloudflare (Workers → ${{ steps.site.outputs.worker }} → Settings → Domains & Routes)."

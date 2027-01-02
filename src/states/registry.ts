@@ -861,7 +861,7 @@ const LIVE_CONFIG_CA: Record<string, Pick<StateConfig, "races" | "agency" | "leg
   },
 };
 // 2027 (Jan 2027): the other states that vote in November 2027. All three
-// stay in HIDDEN, and dry_run_only in pipelines/states.json, until their
+// stay in HIDDEN, and nightly: false in pipelines/states.json, until their
 // money has been checked against the state's own site.
 const LIVE_CONFIG_2027: Record<string, Pick<StateConfig, "races" | "agency" | "chambers">> = {
   // Louisiana's open primary is 2027-10-09, all parties on one ballot; a

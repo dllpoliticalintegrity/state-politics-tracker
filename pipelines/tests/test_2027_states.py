@@ -60,6 +60,23 @@ class RegistryRosterTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in rows], ["Jo Roe"])
         self.assertEqual(stats["no_money"], 1)
 
+    def test_also_running_and_moved_seats(self):
+        conf = dict(STATES["va"], registry_roster=dict(
+            STATES["va"]["registry_roster"], also_running=["CC-3", "CC-8"], offices={"CC-5": "state-senate"}))
+        rows, stats = roster_registry.build("va", conf, iter([    # the loader passes a generator
+            cand("Jo Roe", "Member Senate of Virginia", "10", "CC-3", year="2023"),
+            cand("Old Race", "Member Senate of Virginia", "10", "CC-4", year="2023"),
+            cand("AL DOE IV", "Member House of Delegates", "26", "CC-5")]), raising={"CC-5"})
+        self.assertEqual([(r["name"], r["slug"]) for r in rows],
+                         [("Jo Roe", "jo-roe-va-sd10"), ("Al Doe IV", "al-doe-va-sd26")])
+        conf = dict(STATES["va"], registry_roster=dict(
+            STATES["va"]["registry_roster"], also_running=["CC-6"], offices={"CC-6": "state-house 90"},
+            names={"CC-6": "Jay Roe"}))
+        rows, _ = roster_registry.build("va", conf, [cand('James Jay" Roe"', "0.00", "", "CC-6", year="2025"),
+                                                     cand("Sam Poe", "HD", "95", "CC-7")])
+        self.assertEqual([r["slug"] for r in rows], ["jay-roe-va-hd90", "sam-poe-va-hd95"])
+        self.assertEqual(stats["also_missing"], ["CC-8"])
+
     def test_raising_filers_counts_money_since_the_cutoff(self):
         gifts = [{"state_filer_id": "a", "date": "2026-02-01", "amount": "5"},
                  {"state_filer_id": "b", "date": "2025-12-31", "amount": "5"},
@@ -211,7 +228,7 @@ class SharedNamesTest(unittest.TestCase):
 class DryRunOnlyTest(unittest.TestCase):
     def test_new_states_cannot_load_yet(self):
         for st in ("la", "va"):
-            self.assertTrue(STATES[st]["dry_run_only"], st)
+            self.assertIs(STATES[st]["nightly"], False, st)
         self.assertNotIn("dry_run_only", STATES["nj"])
 
 

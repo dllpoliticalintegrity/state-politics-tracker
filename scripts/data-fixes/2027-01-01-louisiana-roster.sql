@@ -4,11 +4,14 @@
 -- filer_refs are the Board of Ethics' FilerNumbers (one per person for life),
 -- read from a dry run on 2027-01-01.
 --
--- Announced: Dustin Granger (Verite News, 2026-12-01) and Gary Crockett (KPLC,
--- 2026-11-06), both for governor. Crockett has no state filings yet, so no
--- number. The other seven hold the office and keep a campaign account open;
--- most have not said they are running. RECHECK EVERY NAME before the state
--- comes out of HIDDEN. The primary is 2027-10-09, qualifying is in August.
+-- Checked 2027-01-02. Running: Dustin Granger (Verite News, 2026-12-01) and
+-- Gary Crockett (KPLC, 2026-11-06; no state filings yet, so no number), both for
+-- governor; Nancy Landry (Business Report, 2026-05-01); Mike Strain and Tim
+-- Temple (Yahoo News, 2026-06-22).
+-- In office, nothing announced: Jeff Landry, Liz Murrill, Billy Nungesser and
+-- John Fleming. The last two are talked about for governor instead.
+-- No challenger found below governor. RECHECK before the state comes out of
+-- HIDDEN and after qualifying (2027-08-03 to 08-05). The primary is 2027-10-09.
 --
 -- Safe to run twice: existing slugs are left alone.
 -- NOT YET APPLIED. For the tracker project (lohxdfrxnxuxjdvvyfjc).

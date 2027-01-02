@@ -145,6 +145,7 @@ def display_name(raw):
         name = name.title()
         name = re.sub(r"\bMc([a-z])", lambda m: "Mc" + m.group(1).upper(), name)
         name = re.sub(r"\b(O|D)'([a-z])", lambda m: f"{m.group(1)}'{m.group(2).upper()}", name)
+        name = re.sub(r"\b(Ii|Iii|Iv)\b", lambda m: m.group(1).upper(), name)
     return name
 
 
