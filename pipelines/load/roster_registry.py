@@ -61,9 +61,10 @@ def build(st, entry, candidates, raising=None):
     limits = conf.get("districts", {})
     also, moved = set(conf.get("also_running", ())), conf.get("offices", {})
     out, stats = {}, defaultdict(int)
-    stats["also_missing"] = sorted(also - {(r.get("state_filer_id") or "").strip() for r in candidates})
-    for row in candidates:
+    missing = set(also)
+    for row in candidates:            # may be a generator: read it once
         fid = (row.get("state_filer_id") or "").strip()
+        missing.discard(fid)
         if (row.get("election_year") or "").strip() != cycle and fid not in also:
             stats["other_year"] += 1
             continue
@@ -102,6 +103,7 @@ def build(st, entry, candidates, raising=None):
     seats = defaultdict(list)
     for r in out.values():
         seats[(r["office"], r["district"], (_name_words(r["name"]) or [""])[-1])].append(r["name"])
+    stats["also_missing"] = sorted(missing)
     stats["review"] = [f"{o} {d}: {' / '.join(ns)}" for (o, d, _), ns in sorted(seats.items())
                        if len(ns) > 1]
     return list(out.values()), stats

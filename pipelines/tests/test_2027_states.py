@@ -63,10 +63,10 @@ class RegistryRosterTest(unittest.TestCase):
     def test_also_running_and_moved_seats(self):
         conf = dict(STATES["va"], registry_roster=dict(
             STATES["va"]["registry_roster"], also_running=["CC-3", "CC-8"], offices={"CC-5": "state-senate"}))
-        rows, stats = roster_registry.build("va", conf, [
+        rows, stats = roster_registry.build("va", conf, iter([    # the loader passes a generator
             cand("Jo Roe", "Member Senate of Virginia", "10", "CC-3", year="2023"),
             cand("Old Race", "Member Senate of Virginia", "10", "CC-4", year="2023"),
-            cand("AL DOE IV", "Member House of Delegates", "26", "CC-5")], raising={"CC-5"})
+            cand("AL DOE IV", "Member House of Delegates", "26", "CC-5")]), raising={"CC-5"})
         self.assertEqual([(r["name"], r["slug"]) for r in rows],
                          [("Jo Roe", "jo-roe-va-sd10"), ("Al Doe IV", "al-doe-va-sd26")])
         self.assertEqual(stats["also_missing"], ["CC-8"])
