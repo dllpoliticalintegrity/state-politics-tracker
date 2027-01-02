@@ -28,6 +28,22 @@ The site's current database is the Texas Politics Tracker project
 (`lohxdfrxnxuxjdvvyfjc`, "tracker"). It stays up and keeps being fed until
 every state has moved, so the site works throughout the election.
 
+## Update 2027-01-02: every state reads the tracker
+
+Oregon, the last state on LPT, was copied into the tracker as it stood
+(money to 2026-10-10; LPT has not been updated since October) instead of
+waiting for a complete ORESTAR scrape. `pipelines/lpt/copy_to_tracker.py` did
+it, `scripts/data-fixes/2027-01-02-oregon-to-tracker.sql` has the backup and
+the way back, and `LPT_STATES` is now empty.
+
+- 231 candidates, 38,381 contributions ($62,680,719.50), 24,876 expenditures
+  ($49,441,393.40) and 3 polls. Each candidate's totals equal LPT's.
+- The copied rows have `source = 'lpt'`. Delete them, and drop `from_lpt` from
+  `pipelines/states.json`, before loading Oregon's own scrape.
+- Still on LPT: the nightly roster lookups (`lpt_roster`), and the daily cache
+  refresh in `lpt-publish.yml`, which no page needs any more.
+- The code that reads LPT stays for now; `VITE_LPT_STATES=or` uses it.
+
 ## 0. Direction change (2026-10-18, morning after)
 
 **The tracker project is the unified store, not LPT.** Reasoning, once the
@@ -79,7 +95,7 @@ aggregates. So:
   blank-page failures from ORESTAR's bot defense) but the parser puts no
   Filer Id / Tran Id on transaction rows, so the loader matched nothing.
   Next: emit `state_filer_id` / `txn_id` in `parsers/oregon.py`, retry the
-  failed windows, reconcile. OR stays on LPT until then.
+  failed windows, reconcile. OR stays on LPT until then (superseded: see the 2027-01-02 update).
 - The `lpt-publish` workflow no longer bridges anything on its schedule; it
   only refreshes LPT's hub caches for the states still read from Henry's
   tables (`LPT_HIS_STATES`, default `OR`). The bridge still runs on manual

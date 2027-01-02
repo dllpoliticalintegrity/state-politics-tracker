@@ -23,8 +23,8 @@ export type PollingSourceKey = "fiftyplusone" | "lpt";
 
 export const POLLING_SOURCES: Record<PollingSourceKey, { label: string }> = {
   fiftyplusone: { label: "FiftyPlusOne" },
-  // The Local Politics Tracker's own poll table (one row per poll, no
-  // aggregate); the site averages the most recent polls itself — src/lib/lpt.ts.
+  // The Local Politics Tracker's polls: Oregon's, copied into race_polls and
+  // race_polling with the average already worked out (copy_to_tracker.py).
   lpt: { label: "Local Politics Tracker" },
 };
 
@@ -156,17 +156,13 @@ const SLCF_READY = new Set([
   "in", "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn", "ms", "pa",
 ]);
 
-// States whose pages read the Local Politics Tracker project. A state moves
-// here only while the tracker has no rows for it (docs/lpt-frontend-plan.md).
-// The tracker project is the unified store: every state reads it as soon as
-// its own pipeline reconciles. OR reads Henry's tables until its ORESTAR
-// scrape lands in the tracker. Iowa moved to the tracker on 2026-10-19 once
-// its SLCF load and LPT roster landed there (same candidates and statuses
-// per race, raised as current or newer, all statewide headshots; the admin
-// console's photos only reach the site from the tracker). VITE_LPT_STATES
-// ("or,ia") overrides the set at build time, for previews and local checks.
+// States whose pages read the Local Politics Tracker project: none since
+// 2027-01-02, when Oregon, the last one, was copied into the tracker
+// (pipelines/lpt/copy_to_tracker.py). Iowa moved on 2026-10-19. The tracker
+// project is the one store for every state. VITE_LPT_STATES ("or") still sends
+// a state back to LPT at build time, for previews and as a way back.
 const LPT_STATES: Set<string> = new Set(
-  ((import.meta.env?.VITE_LPT_STATES as string | undefined) ?? "or")
+  ((import.meta.env?.VITE_LPT_STATES as string | undefined) ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
@@ -577,8 +573,8 @@ const LIVE_CONFIG_3: Record<string, Pick<StateConfig, "races" | "agency" | "cham
       { office: "state-house", title: "State House", districts: 99, generalDate: "2026-11-03", map: "/maps/oh-state-house.json" },
     ],
   },
-  // Oregon (Oct 2026): new on the site, from the Local Politics Tracker
-  // data. Half the Senate (15 of 30 seats) and the whole House are on the
+  // Oregon (Oct 2026): candidates, money and polls copied from the Local
+  // Politics Tracker into the tracker on 2027-01-02. Half the Senate (15 of 30 seats) and the whole House are on the
   // 2026 ballot.
   or: {
     agency: {

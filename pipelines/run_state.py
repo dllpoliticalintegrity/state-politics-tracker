@@ -18,6 +18,9 @@ Run one SLCF state end to end — what each finance-sync.yml matrix job does:
    the cleaned contributions file must exist and hold rows.
 3. pipelines/load/load_cf.py --state XX [--dry-run --report ...].
 
+A state with `from_lpt` (Oregon) is not scraped: its rows are copied from the
+Local Politics Tracker by pipelines/lpt/copy_to_tracker.py.
+
 A state with `soft_fail` in states.json reports a failure as a warning and
 exits 0, as the pilot importer does for Kansas.
 
@@ -167,6 +170,9 @@ def main(argv=None):
     if not args.dry_run and entry.get("dry_run_only"):
         sys.exit(f"{st}: dry_run_only in states.json — run with --dry-run")
     hold_ie = False
+    if entry.get("from_lpt"):
+        return run([sys.executable, str(PIPELINES / "lpt" / "copy_to_tracker.py"), "--state", st,
+                    *(["--dry-run"] if args.dry_run else [])])
     try:
         errors = sync(st, entry)
         load_args = ["--state", st]

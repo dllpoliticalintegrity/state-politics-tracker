@@ -1,8 +1,7 @@
 // Certified general-election results, shown on race pages, candidate cards,
 // chamber pages and the state overview. They live in code rather than in
-// cf_candidates.status because the nightly importers own that column, and
-// Oregon reads another database; merging a change here is also the review step
-// before it is public.
+// cf_candidates.status because the nightly importers own that column; merging a
+// change here is also the review step before it is public.
 //
 // To add a statewide race: key it "<state>/<office>" and copy the figures from
 // the state's certified canvass. Shares are percentages of all votes cast for
