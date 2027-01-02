@@ -15,12 +15,10 @@ import {
 } from "@/states/registry";
 
 describe("state registry", () => {
-  it("covers the statemoney.us states plus Michigan, California, Iowa, Kentucky and New Jersey, reading only Oregon from LPT", () => {
+  it("covers the statemoney.us states plus Michigan, California, Iowa, Kentucky and New Jersey, all read from the tracker", () => {
     expect(liveStates().map((s) => s.code).sort()).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "nj", "oh", "or", "tx", "wi"]);
-    // Only the states the tracker has no rows for yet read LPT (plan doc).
-    expect(liveStates().filter((s) => s.source === "lpt").map((s) => s.code)).toEqual(["or"]);
-    expect(liveStates().filter((s) => s.source === "tracker").map((s) => s.code)).toEqual(["ak", "az", "ca", "fl", "ga", "ia", "ky", "mi", "nj", "oh", "tx", "wi"]);
-    for (const s of STATES) expect(["lpt", "tracker"]).toContain(s.source);
+    // Oregon, the last state on LPT, moved on 2027-01-02.
+    expect(STATES.filter((s) => s.source !== "tracker").map((s) => s.code)).toEqual([]);
     // Hidden states keep their dashboards and pipelines; the hub just does not list them as live.
     const hidden = hiddenStates().map((s) => s.code).sort();
     expect(hidden).toEqual(["al", "ar", "co", "ct", "hi", "id", "il", "ks", "la", "ma", "md", "me", "mn", "nv", "pa", "va"]);
@@ -100,13 +98,12 @@ describe("state registry", () => {
     expect(statePollingLabel(tx)).toBe("FiftyPlusOne");
   });
 
-  it("polls every tracker race through FiftyPlusOne and every LPT race through the Local Politics Tracker", () => {
+  it("polls every race through FiftyPlusOne except Oregon, whose polls came from the Local Politics Tracker", () => {
     const polled = liveStates().flatMap((s) => (s.races ?? []).filter((r) => r.pollingSourceUrl).map((r) => [s, r] as const));
     expect(polled.length).toBeGreaterThanOrEqual(9);
     for (const [s, r] of polled) {
-      // Henry's states on LPT poll through statemoney.us; the hub's own
-      // bridged states (MI, TX, CA) keep their FiftyPlusOne polls.
-      if (s.source === "lpt" && pollingSourceKey(r) === "lpt") {
+      if (s.code === "or") {
+        expect(pollingSourceKey(r)).toBe("lpt");
         expect(pollingSourceLabel(r)).toBe("Local Politics Tracker");
         expect(r.pollingSourceUrl).toMatch(new RegExp(`^https://statemoney\\.us/${s.code}/races/[a-z0-9-]+$`));
         continue;

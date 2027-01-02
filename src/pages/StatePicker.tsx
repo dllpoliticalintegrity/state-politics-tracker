@@ -6,8 +6,8 @@ import MidtermsCountdown from "@/components/MidtermsCountdown";
 import CongressLookup from "@/components/CongressLookup";
 import PoweredBy from "@/components/PoweredBy";
 
-// Candidate search covers the live states whose pages read the tracker
-// database (Oregon still reads the Local Politics Tracker).
+// Candidate search reads the tracker database, so a state sent back to LPT
+// (VITE_LPT_STATES) drops out of it.
 const SEARCH_STATES = liveStates().filter((s) => s.source === "tracker").map((s) => s.code);
 import { usePublishedSites } from "@/hooks/usePublishedSites";
 
