@@ -1,0 +1,98 @@
+# Posts to #dev in Slack when one of the workflows listed below fails: for now
+# only Texas's nightly import and its copy to the site. Same file as in
+# data-diamine, apart from this note and the list.
+#
+# Needs the SLACK_DEV_WEBHOOK_URL repo secret: a Slack incoming webhook that
+# points at #dev. To check the connection, run this workflow by hand: it posts
+# a test message.
+#
+# The "Ask Claude to fix" button is answered by the story-card-actions function
+# (Supabase, Integrity Index project), which knows it by its action_id.
+#
+# GitHub needs each watched workflow listed by its `name:`, so add new
+# workflows to the list below. A renamed workflow must be renamed here too.
+name: Slack failure alerts
+
+on:
+  workflow_run:
+    workflows:
+      - "Texas nightly copy check"
+      - "TX finance sync"
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  alert:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post to Slack
+        # Run details reach the script only as environment variables, because a
+        # branch name or commit message can hold shell code.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK_URL: ${{ secrets.SLACK_DEV_WEBHOOK_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN: ${{ toJSON(github.event.workflow_run) }}
+          REPO: ${{ github.repository }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::The SLACK_DEV_WEBHOOK_URL secret is not set, so no alert was sent."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            payload=$(jq -n --arg repo "$REPO_NAME" \
+              '{text: ":white_check_mark: Test message: failure alerts for *\($repo)* are connected."}')
+            value='{"ids":["github-test"],"test":true}'
+          else
+            # The names of the failed jobs and steps are a bonus: if GitHub
+            # can't list them, the alert still goes out.
+            run_path=$(jq -r '"\(.id)/attempts/\(.run_attempt)"' <<<"$RUN")
+            jobs=$(gh api "repos/$REPO/actions/runs/$run_path/jobs?per_page=100") || jobs='{"jobs":[]}'
+            payload=$(jq -n --argjson run "$RUN" --argjson jobs "$jobs" --arg repo "$REPO_NAME" '
+              def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+              def bad: . == "failure" or . == "timed_out";
+              ([$jobs.jobs[] | select(.conclusion | bad)
+                | .name + (([.steps[]? | select(.conclusion | bad) | .name] | first) as $s
+                    | if $s then " (step: \($s))" else "" end)]) as $failed
+              | (if $run.conclusion == "timed_out" then "timed out"
+                 elif $run.conclusion == "startup_failure" then "could not start"
+                 else "failed" end) as $what
+              | {text: ([
+                  ":red_circle: *\($repo | esc)*: \($run.name | esc) \($what)",
+                  "Branch: \($run.head_branch // "unknown" | esc)  |  Trigger: \($run.event | gsub("_"; " "))",
+                  (if ($failed | length) > 0
+                   then "Failed: " + ($failed[:5] | join(", ") | esc)
+                     + (if ($failed | length) > 5 then " and \(($failed | length) - 5) more" else "" end)
+                   else empty end),
+                  "<\($run.html_url)|Open the run>"
+                ] | join("\n"))}')
+            value=$(jq -c --arg repo "$REPO" '{ids: ["github:\($repo)/runs/\(.id)"]}' <<<"$RUN")
+          fi
+
+          # Slack allows 3,000 characters in one section.
+          with_button=$(jq --arg value "$value" '. + {blocks: [
+            {type: "section", text: {type: "mrkdwn", text: .text[:2900]}},
+            {type: "actions", elements: [{type: "button", action_id: "alert_ask_claude",
+              text: {type: "plain_text", text: "Ask Claude to fix"}, value: $value}]}
+          ]}' <<<"$payload")
+
+          post() {
+            curl --fail-with-body --silent --show-error --retry 3 --max-time 20 \
+              -H 'Content-Type: application/json' --data "$1" "$WEBHOOK_URL"
+          }
+          # If Slack refuses the button (error 400), the alert still goes out without it.
+          if ! answer=$(post "$with_button" 2>&1); then
+            echo "$answer"
+            [[ "$answer" == *"error: 400"* ]] || exit 1
+            post "$payload"
+          fi
