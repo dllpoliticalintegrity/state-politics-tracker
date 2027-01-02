@@ -225,6 +225,18 @@ class SharedNamesTest(unittest.TestCase):
         self.assertEqual([g[2] for g in got[:2]], ["STATE SENATE", "MAYOR"])
 
 
+class LargeContributionNoticeTest(unittest.TestCase):
+    def test_virginia_counts_a_notice_and_its_regular_report_once(self):
+        gift = {"state_filer_id": "CC-1", "contributor_name": "Dominion PAC", "amount": "250000", "date": "2026-01-02"}
+        rows = [dict(gift, filing_id="10"), dict(gift, filing_id="20"),
+                dict(gift, filing_id="30", superseded="1"),
+                dict(gift, filing_id="20", contributor_name="Jo Roe", amount="5")]
+        self.assertTrue(STATES["va"]["rereports"])
+        with mock.patch.object(load_cf, "open_table", return_value=rows):
+            latest = load_cf.rereport_latest(None, {"va:cc-1": ("x", "s")}, "va")
+        self.assertEqual(list(latest.values()), ["20"])
+
+
 class DryRunOnlyTest(unittest.TestCase):
     def test_new_states_cannot_load_yet(self):
         for st in ("la", "va"):

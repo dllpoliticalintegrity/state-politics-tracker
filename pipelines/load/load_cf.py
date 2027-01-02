@@ -134,6 +134,8 @@ def rereport_latest(clean_dir, refs, st, table="contributions"):
         fid = (row.get("state_filer_id") or "").strip()
         if not fid or ref_key(st, fid) not in refs:
             continue
+        if is_flag_set(row.get("superseded")):      # never loaded, so never the copy to keep
+            continue
         reports[gift_key(row, table)].add((row.get("filing_id") or "").strip())
     return {k: max(v, key=_report_key) for k, v in reports.items() if len(v) > 1 and all(v)}
 

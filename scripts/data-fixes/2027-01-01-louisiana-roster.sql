@@ -14,7 +14,7 @@
 -- HIDDEN and after qualifying (2027-08-03 to 08-05). The primary is 2027-10-09.
 --
 -- Safe to run twice: existing slugs are left alone.
--- NOT YET APPLIED. For the tracker project (lohxdfrxnxuxjdvvyfjc).
+-- Applied 2027-01-02. For the tracker project (lohxdfrxnxuxjdvvyfjc).
 
 insert into public.cf_candidates
   (state, office, slug, name, party, filer_refs, election_year, status, title, featured)
