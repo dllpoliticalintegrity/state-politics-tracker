@@ -1,7 +1,7 @@
 -- New Jersey's 2027 list, corrected against the New Jersey Globe and Insider NJ
 -- on 2027-01-02. Run after the states.json change is on main (the nightly
 -- roster would otherwise add Webber and Citron back under the Assembly).
--- Nobody is deleted: their filings stay on the site. NOT YET APPLIED.
+-- Nobody is deleted: their filings stay on the site. Applied 2027-01-02.
 --
 -- Not running: Hutchison (HD4, confirmed as a judge 2026-12-17), Lopez (HD19,
 --   resigned 2026-12-31), Bhalla (HD32) and Pennacchio (SD26), both retiring,
