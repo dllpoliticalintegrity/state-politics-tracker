@@ -13,7 +13,9 @@ state's "since" date; its candidate is added the night it first does.
 "also_running" adds named committees whatever election they are registered for
 and whether or not they have raised money: Virginia's sitting members often
 keep the committee of their last race. "offices" moves a filer to the seat its
-candidate is really seeking ({"<filer id>": "state-senate"}).
+candidate is really seeking ({"<filer id>": "state-senate"}), or names the
+seat where the filing leaves it blank ("state-house 10"). "names" replaces a
+name the filing garbles.
 
     "registry_roster": {"state-senate": "<regex>", "state-house": "<regex>"}
 
@@ -61,7 +63,7 @@ def build(st, entry, candidates, raising=None):
     limits = conf.get("districts", {})
     also, moved = set(conf.get("also_running", ())), conf.get("offices", {})
     out, stats = {}, defaultdict(int)
-    missing, filed = set(also), {}
+    missing, filed, offices_skipped = set(also), {}, defaultdict(int)
     for row in candidates:            # may be a generator: read it once
         fid = (row.get("state_filer_id") or "").strip()
         missing.discard(fid)
@@ -71,15 +73,18 @@ def build(st, entry, candidates, raising=None):
         if fid in also:
             filed[fid] = " / ".join(str(row.get(k) or "-") for k in ("candidate_name", "office", "district", "election_year"))
         office = next((o for o, rx in offices.items() if rx.search(row.get("office") or "")), None)
+        seat = moved.get(fid, "").split()
+        office = seat[0] if seat else office
         if not office:
             stats["other_office"] += 1
+            if raising is None or fid in raising:
+                offices_skipped[(row.get("office") or "blank").strip()] += 1
             continue
-        office = moved.get(fid, office)
-        d = district_of(row)
+        d = int(seat[1]) if len(seat) > 1 else district_of(row)
         if d is None or not 1 <= d <= limits.get(office, 999):
             stats["no_district"] += 1
             continue
-        name = person_name(row)
+        name = conf.get("names", {}).get(fid) or person_name(row)
         if fid in conf.get("not_running", ()):
             stats["not_running"] += 1
             continue
@@ -105,6 +110,7 @@ def build(st, entry, candidates, raising=None):
     seats = defaultdict(list)
     for r in out.values():
         seats[(r["office"], r["district"], (_name_words(r["name"]) or [""])[-1])].append(r["name"])
+    stats["offices_skipped"] = ", ".join(f"{k} ({n})" for k, n in sorted(offices_skipped.items()))
     stats["also_missing"] = sorted(missing)
     used = {ref.split(":", 1)[1] for r in out.values() for ref in r["filer_refs"]}
     stats["also_skipped"] = [f"{fid}: {filed[fid]}" for fid in sorted(filed) if fid not in used]
@@ -148,6 +154,7 @@ def sync_state(st, entry, candidates, dry_run=False, report=None, log=print, rai
     for line in stats["review"]:
         log(f"   registry roster: same surname, check: {line}")
     if dry_run:
+        log(f"   registry roster: offices of this year's other filers: {stats['offices_skipped']}")
         for r in sorted(rows, key=lambda r: (r["office"], int(r["district"]), r["name"])):
             log(f"   candidate | {r['office']} {r['district']} | {r['name']} | {r['party']} | {' '.join(r['filer_refs'])}")
     if report:

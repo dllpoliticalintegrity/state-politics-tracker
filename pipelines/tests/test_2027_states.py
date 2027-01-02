@@ -69,6 +69,12 @@ class RegistryRosterTest(unittest.TestCase):
             cand("AL DOE IV", "Member House of Delegates", "26", "CC-5")]), raising={"CC-5"})
         self.assertEqual([(r["name"], r["slug"]) for r in rows],
                          [("Jo Roe", "jo-roe-va-sd10"), ("Al Doe IV", "al-doe-va-sd26")])
+        conf = dict(STATES["va"], registry_roster=dict(
+            STATES["va"]["registry_roster"], also_running=["CC-6"], offices={"CC-6": "state-house 90"},
+            names={"CC-6": "Jay Roe"}))
+        rows, _ = roster_registry.build("va", conf, [cand('James Jay" Roe"', "0.00", "", "CC-6", year="2025"),
+                                                     cand("Sam Poe", "HD", "95", "CC-7")])
+        self.assertEqual([r["slug"] for r in rows], ["jay-roe-va-hd90", "sam-poe-va-hd95"])
         self.assertEqual(stats["also_missing"], ["CC-8"])
 
     def test_raising_filers_counts_money_since_the_cutoff(self):
