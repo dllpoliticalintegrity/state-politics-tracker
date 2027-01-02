@@ -5,7 +5,7 @@ name: Texas nightly copy check
 # to 2027-01-01 and nobody was told. This asks the database how the last run
 # went (import_job_status(), which Admin Nexus's Home page also reads) and goes
 # red if it failed, did not finish or did not happen; slack-failure-alerts.yml
-# then posts to #dev.
+# then posts to #dev-alerts.
 
 on:
   schedule:

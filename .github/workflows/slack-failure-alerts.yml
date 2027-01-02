@@ -1,9 +1,9 @@
-# Posts to #dev in Slack when one of the workflows listed below fails: for now
+# Posts to #dev-alerts in Slack when one of the workflows listed below fails: for now
 # only Texas's nightly import and its copy to the site. Same file as in
 # data-diamine, apart from this note and the list.
 #
 # Needs the SLACK_DEV_WEBHOOK_URL repo secret: a Slack incoming webhook that
-# points at #dev. To check the connection, run this workflow by hand: it posts
+# points at #dev-alerts. To check the connection, run this workflow by hand: it posts
 # a test message.
 #
 # The "Ask Claude to fix" button is answered by the story-card-actions function
