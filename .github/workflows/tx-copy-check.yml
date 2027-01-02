@@ -3,8 +3,9 @@ name: Texas nightly copy check
 # Texas's nightly copy (tx-publish-to-cf-nightly, 14:30 UTC) runs inside the
 # database, so GitHub cannot see it fail. It failed every night from 2026-12-03
 # to 2027-01-01 and nobody was told. This asks the database how the last run
-# went and goes red if it failed, did not finish or did not happen;
-# slack-failure-alerts.yml then posts to #dev.
+# went (import_job_status(), which Admin Nexus's Home page also reads) and goes
+# red if it failed, did not finish or did not happen; slack-failure-alerts.yml
+# then posts to #dev.
 
 on:
   schedule:
@@ -30,13 +31,14 @@ jobs:
             exit 1
           fi
           run=$(curl --fail-with-body -sS --retry 3 --max-time 30 -X POST \
-            "$SUPABASE_URL/rest/v1/rpc/tx_publish_last_run" \
+            "$SUPABASE_URL/rest/v1/rpc/import_job_status" \
             -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
-            -H "Content-Type: application/json" -d '{}')
+            -H "Content-Type: application/json" -d '{}' \
+            | jq -c '[.[] | select(.name == "tx-publish-to-cf-nightly")][0]')
           echo "$run"
           # Yesterday's run is at least 25 hours old by now, so 24 hours tells
           # a missed night from a late check.
-          jq -e '.status == "succeeded" and .hours_ago < 24' <<<"$run" >/dev/null || {
+          jq -e '.last_status == "ok" and (.last_run | sub("\\..*|\\+.*"; "") + "Z" | fromdate) > now - 86400' <<<"$run" >/dev/null || {
             echo "::error::Texas's nightly copy to the site did not succeed. See the line above."
             exit 1
           }
