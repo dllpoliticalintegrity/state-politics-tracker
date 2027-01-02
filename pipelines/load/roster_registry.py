@@ -10,6 +10,10 @@ as "active", so read the dry run's list before a state's first load, and list
 the people who are not running under "not_running" (their filer ids).
 "needs_money" leaves out a committee that has taken in nothing since the
 state's "since" date; its candidate is added the night it first does.
+"also_running" adds named committees whatever election they are registered for
+and whether or not they have raised money: Virginia's sitting members often
+keep the committee of their last race. "offices" moves a filer to the seat its
+candidate is really seeking ({"<filer id>": "state-senate"}).
 
     "registry_roster": {"state-senate": "<regex>", "state-house": "<regex>"}
 
@@ -55,24 +59,28 @@ def build(st, entry, candidates, raising=None):
     conf = entry["registry_roster"]
     offices = {o: re.compile(conf[o], re.I) for o in PREFIX if o in conf}
     limits = conf.get("districts", {})
+    also, moved = set(conf.get("also_running", ())), conf.get("offices", {})
     out, stats = {}, defaultdict(int)
+    stats["also_missing"] = sorted(also - {(r.get("state_filer_id") or "").strip() for r in candidates})
     for row in candidates:
-        if (row.get("election_year") or "").strip() != cycle:
+        fid = (row.get("state_filer_id") or "").strip()
+        if (row.get("election_year") or "").strip() != cycle and fid not in also:
             stats["other_year"] += 1
             continue
         office = next((o for o, rx in offices.items() if rx.search(row.get("office") or "")), None)
         if not office:
             stats["other_office"] += 1
             continue
+        office = moved.get(fid, office)
         d = district_of(row)
         if d is None or not 1 <= d <= limits.get(office, 999):
             stats["no_district"] += 1
             continue
-        fid, name = (row.get("state_filer_id") or "").strip(), person_name(row)
+        name = person_name(row)
         if fid in conf.get("not_running", ()):
             stats["not_running"] += 1
             continue
-        if raising is not None and fid not in raising:
+        if raising is not None and fid not in raising and fid not in also:
             stats["no_money"] += 1
             continue
         if not fid or not name:
@@ -127,6 +135,8 @@ def sync_state(st, entry, candidates, dry_run=False, report=None, log=print, rai
         f"{stats['other_office']} other offices, {stats['no_district']} without a district, "
         f"{stats['no_name_or_id']} without a name or id, {stats['no_money']} with no money raised, "
         f"{stats['not_running']} listed as not running")
+    if stats["also_missing"]:
+        log(f"   registry roster: also_running ids not in the filings: {', '.join(stats['also_missing'])}")
     for line in stats["review"]:
         log(f"   registry roster: same surname, check: {line}")
     if dry_run:
